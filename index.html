@@ -668,16 +668,16 @@ class RaidScene extends Phaser.Scene {
         });
 
         // Extraction
-        if (this.extracting) {
+        const distExtract = Phaser.Math.Distance.Between(this.player.x, this.player.y, this.extractPoint.x, this.extractPoint.y);
+        if (distExtract < 50) {
+            if (!this.extracting) { this.extracting = true; this.extractTimer = 0; }
             this.extractTimer += delta;
             const remaining = Math.max(0, 5 - this.extractTimer / 1000);
             this.extractText.setText(`KIVONÁS... ${remaining.toFixed(1)}s`);
-            if (this.extractTimer >= 5000) {
-                this.extractSuccess();
-            }
-        } else if (this.nearExtract) {
-            this.extractText.setText('Maradj a zónában a kivonáshoz! (5 mp)');
+            if (this.extractTimer >= 5000) this.extractSuccess();
         } else {
+            this.extracting = false;
+            this.extractTimer = 0;
             this.extractText.setText('');
         }
 
