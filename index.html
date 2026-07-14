@@ -1,0 +1,929 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ZERO Sievert Clone</title>
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0a;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            overflow: hidden;
+            font-family: 'Courier New', monospace;
+        }
+        canvas { border: 2px solid #1a2a1a; image-rendering: pixelated; }
+    </style>
+</head>
+<body>
+<script>
+// ============================================================
+// ZERO SIEVERT CLONE - Phaser 3 Top-Down Extraction Shooter
+// ============================================================
+
+const MAP_W = 2800;
+const MAP_H = 2200;
+const GAME_W = 1024;
+const GAME_H = 768;
+
+// Global persistent player state (survives between raids)
+const PlayerState = {
+    hp: 100, maxHp: 100,
+    hunger: 100, thirst: 100, radiation: 0,
+    ammo: 30, maxAmmo: 30,
+    bolts: 5,
+    rubles: 120,
+    level: 1, xp: 0,
+    inventory: [],
+    stash: [
+        { id: 'medkit', name: 'Elsősegély', icon: '+', qty: 2 },
+        { id: 'water', name: 'Víz', icon: 'W', qty: 3 },
+        { id: 'food', name: 'Konserve', icon: 'F', qty: 2 }
+    ],
+    weaponSkill: 1,
+    kills: 0,
+    raids: 0,
+    extractions: 0
+};
+
+const LOOT_TABLE = [
+    { id: 'ammo', name: 'Lőszer', icon: 'A', weight: 30, value: 5 },
+    { id: 'medkit', name: 'Elsősegély', icon: '+', weight: 15, value: 40 },
+    { id: 'water', name: 'Víz', icon: 'W', weight: 20, value: 10 },
+    { id: 'food', name: 'Konserve', icon: 'F', weight: 20, value: 15 },
+    { id: 'artifact', name: 'Artefaktum', icon: '*', weight: 5, value: 200 },
+    { id: 'scrap', name: 'Salak', icon: 'S', weight: 25, value: 8 },
+    { id: 'bolt_pack', name: 'Szegecscsomag', icon: 'B', weight: 10, value: 12 }
+];
+
+// ============================================================
+// TEXTURE GENERATION
+// ============================================================
+function generateTextures(scene) {
+    const g = scene.make.graphics({ add: false });
+
+    // Player - diagonal view
+    g.fillStyle(0x000000, 0.35); g.fillEllipse(32, 52, 28, 10);
+    g.fillStyle(0x4a5a3a, 1); g.fillRect(16, 14, 32, 36);
+    g.fillStyle(0x2a3a2a, 1); g.fillCircle(32, 12, 14);
+    g.fillStyle(0xffdbac, 1); g.fillRect(24, 20, 16, 6);
+    g.fillStyle(0x6a7a5a, 1); g.fillRect(20, 30, 24, 4);
+    g.generateTexture('player_diag', 64, 64); g.clear();
+
+    g.fillStyle(0x000000, 0.35); g.fillEllipse(32, 52, 22, 10);
+    g.fillStyle(0x4a5a3a, 1); g.fillRect(22, 14, 20, 36);
+    g.fillStyle(0x2a3a2a, 1); g.fillCircle(32, 12, 13);
+    g.fillStyle(0xffdbac, 1); g.fillRect(34, 20, 8, 6);
+    g.generateTexture('player_side', 64, 64); g.clear();
+
+    g.fillStyle(0x000000, 0.35); g.fillEllipse(32, 52, 28, 10);
+    g.fillStyle(0x4a5a3a, 1); g.fillRect(16, 14, 32, 36);
+    g.fillStyle(0x2a3a2a, 1); g.fillCircle(32, 12, 14);
+    g.generateTexture('player_back', 64, 64); g.clear();
+
+    // Weapon
+    g.fillStyle(0x1a1a1a, 1); g.fillRect(0, 6, 30, 6);
+    g.fillStyle(0x444444, 1); g.fillRect(30, 8, 14, 2);
+    g.fillStyle(0x333333, 1); g.fillRect(-4, 7, 6, 4);
+    g.fillStyle(0x00ff44, 1); g.fillRect(16, 5, 4, 2);
+    g.generateTexture('weapon', 48, 16); g.clear();
+
+    // Mutant dog
+    g.fillStyle(0x3a2a1a, 1); g.fillEllipse(32, 40, 36, 20);
+    g.fillStyle(0x5a3a2a, 1); g.fillCircle(32, 24, 16);
+    g.fillStyle(0xff2200, 1); g.fillCircle(26, 20, 4); g.fillCircle(38, 20, 4);
+    g.fillStyle(0x2a1a0a, 1); g.fillRect(28, 28, 8, 6);
+    g.generateTexture('mutant_dog', 64, 64); g.clear();
+
+    // Bandit
+    g.fillStyle(0x000000, 0.3); g.fillEllipse(32, 52, 26, 10);
+    g.fillStyle(0x5a3a2a, 1); g.fillRect(18, 16, 28, 34);
+    g.fillStyle(0x3a2a1a, 1); g.fillCircle(32, 14, 13);
+    g.fillStyle(0xffdbac, 1); g.fillRect(24, 22, 16, 6);
+    g.fillStyle(0x8b0000, 1); g.fillRect(20, 16, 24, 4);
+    g.generateTexture('bandit', 64, 64); g.clear();
+
+    // Zombie
+    g.fillStyle(0x000000, 0.3); g.fillEllipse(32, 52, 28, 10);
+    g.fillStyle(0x3a4a3a, 1); g.fillRect(16, 16, 32, 34);
+    g.fillStyle(0x2a3a2a, 1); g.fillCircle(32, 14, 14);
+    g.fillStyle(0x88aa88, 1); g.fillRect(24, 22, 16, 6);
+    g.fillStyle(0x00ff00, 1); g.fillRect(26, 20, 3, 3); g.fillRect(36, 20, 3, 3);
+    g.generateTexture('zombie', 64, 64); g.clear();
+
+    // Tree
+    g.fillStyle(0x3a2810, 1); g.fillRect(22, 40, 20, 40);
+    g.fillStyle(0x1a3a12, 1); g.fillCircle(32, 28, 30);
+    g.fillStyle(0x2a5a1a, 1); g.fillCircle(24, 22, 18);
+    g.generateTexture('tree', 64, 80); g.clear();
+
+    // Rock
+    g.fillStyle(0x4a4a4a, 1); g.fillEllipse(24, 28, 22, 16);
+    g.fillStyle(0x6a6a6a, 1); g.fillEllipse(20, 24, 10, 8);
+    g.generateTexture('rock', 48, 48); g.clear();
+
+    // Loot crate
+    g.fillStyle(0x5a4a2a, 1); g.fillRect(4, 12, 40, 28);
+    g.fillStyle(0x7a6a3a, 1); g.fillRect(4, 8, 40, 8);
+    g.lineStyle(2, 0x3a2a1a); g.strokeRect(4, 8, 40, 32);
+    g.generateTexture('crate', 48, 48); g.clear();
+
+    // Dead body loot
+    g.fillStyle(0x4a3a2a, 1); g.fillRect(8, 20, 32, 16);
+    g.fillStyle(0x3a2a1a, 1); g.fillCircle(24, 16, 10);
+    g.generateTexture('corpse', 48, 48); g.clear();
+
+    // Anomaly
+    g.fillStyle(0xff0044, 0.6); g.fillCircle(24, 24, 20);
+    g.fillStyle(0xff4488, 0.4); g.fillCircle(24, 24, 12);
+    g.fillStyle(0xffffff, 0.8); g.fillCircle(24, 24, 4);
+    g.generateTexture('anomaly', 48, 48); g.clear();
+
+    // Extraction zone
+    g.lineStyle(3, 0x00ff44, 0.8);
+    g.strokeCircle(32, 32, 28);
+    g.fillStyle(0x00ff44, 0.15); g.fillCircle(32, 32, 28);
+    g.generateTexture('extract', 64, 64); g.clear();
+
+    // Radiation zone
+    g.fillStyle(0x44ff00, 0.25); g.fillCircle(40, 40, 38);
+    g.fillStyle(0x88ff44, 0.15); g.fillCircle(40, 40, 28);
+    g.lineStyle(2, 0x44ff00, 0.5); g.strokeCircle(40, 40, 38);
+    g.generateTexture('radzone', 80, 80); g.clear();
+
+    // Bullet
+    g.fillStyle(0xffcc00, 1); g.fillRect(0, 1, 16, 3);
+    g.generateTexture('bullet', 16, 4); g.clear();
+
+    // Bolt
+    g.fillStyle(0xaaaaaa, 1); g.fillRect(0, 3, 12, 3);
+    g.fillStyle(0x888888, 1); g.fillCircle(12, 4, 3);
+    g.generateTexture('bolt', 16, 8); g.clear();
+
+    // Bunker floor tile
+    g.fillStyle(0x2a2a2a, 1); g.fillRect(0, 0, 64, 64);
+    g.lineStyle(1, 0x333333); g.strokeRect(0, 0, 64, 64);
+    g.generateTexture('bunker_floor', 64, 64); g.clear();
+
+    // Forest floor
+    g.fillStyle(0x1a2a12, 1); g.fillRect(0, 0, 64, 64);
+    g.fillStyle(0x1e3218, 1); g.fillRect(0, 0, 32, 32);
+    g.fillStyle(0x162210, 1); g.fillRect(32, 32, 32, 32);
+    g.generateTexture('forest_floor', 64, 64); g.clear();
+
+    g.destroy();
+}
+
+// ============================================================
+// TITLE SCENE
+// ============================================================
+class TitleScene extends Phaser.Scene {
+    constructor() { super('TitleScene'); }
+
+    create() {
+        generateTextures(this);
+        this.add.rectangle(GAME_W/2, GAME_H/2, GAME_W, GAME_H, 0x0a0a0a);
+        this.add.text(GAME_W/2, 180, 'ZERO SIEVERT', {
+            fontSize: '64px', fill: '#44ff44', fontFamily: 'Courier New', fontStyle: 'bold'
+        }).setOrigin(0.5);
+        this.add.text(GAME_W/2, 250, 'CLONE', {
+            fontSize: '32px', fill: '#888888', fontFamily: 'Courier New'
+        }).setOrigin(0.5);
+        this.add.text(GAME_W/2, 320, 'Top-down extraction shooter\nInspired by CABO Studio\'s ZERO Sievert', {
+            fontSize: '16px', fill: '#555555', fontFamily: 'Courier New', align: 'center'
+        }).setOrigin(0.5);
+
+        const startBtn = this.add.text(GAME_W/2, 440, '[ ENTER BUNKER ]', {
+            fontSize: '28px', fill: '#ffffff', fontFamily: 'Courier New'
+        }).setOrigin(0.5).setInteractive({ useHandCursor: true });
+
+        startBtn.on('pointerover', () => startBtn.setFill('#44ff44'));
+        startBtn.on('pointerout', () => startBtn.setFill('#ffffff'));
+        startBtn.on('pointerdown', () => this.scene.start('BunkerScene'));
+
+        this.add.text(GAME_W/2, GAME_H - 60, 'WASD - mozgás | Egér - célzás/lövés | G - szegecs | E - interakció | TAB - inventory | R - újratöltés', {
+            fontSize: '12px', fill: '#444444', fontFamily: 'Courier New', align: 'center', wordWrap: { width: 900 }
+        }).setOrigin(0.5);
+
+        this.input.keyboard.on('keydown-ENTER', () => this.scene.start('BunkerScene'));
+        this.input.keyboard.on('keydown-SPACE', () => this.scene.start('BunkerScene'));
+    }
+}
+
+// ============================================================
+// BUNKER SCENE (Hub)
+// ============================================================
+class BunkerScene extends Phaser.Scene {
+    constructor() { super('BunkerScene'); }
+
+    create() {
+        this.add.tileSprite(GAME_W/2, GAME_H/2, GAME_W, GAME_H, 'bunker_floor');
+
+        this.add.text(GAME_W/2, 40, '═══ ZERO BUNKER ═══', {
+            fontSize: '28px', fill: '#44ff44', fontFamily: 'Courier New'
+        }).setOrigin(0.5);
+
+        // Stats panel
+        const stats = [
+            `HP: ${PlayerState.hp}/${PlayerState.maxHp}`,
+            `Szint: ${PlayerState.level}  |  XP: ${PlayerState.xp}`,
+            `Rubel: ${PlayerState.rubles}₽`,
+            `Raidok: ${PlayerState.raids}  |  Kivonások: ${PlayerState.extractions}`,
+            `Ölések: ${PlayerState.kills}`,
+            `Lőszer: ${PlayerState.ammo}/${PlayerState.maxAmmo}`,
+            `Szegecs: ${PlayerState.bolts}`
+        ];
+        stats.forEach((s, i) => {
+            this.add.text(60, 100 + i * 28, s, {
+                fontSize: '18px', fill: '#cccccc', fontFamily: 'Courier New'
+            });
+        });
+
+        // Stash
+        this.add.text(60, 340, '── Raktár ──', { fontSize: '20px', fill: '#ffaa00', fontFamily: 'Courier New' });
+        PlayerState.stash.forEach((item, i) => {
+            this.add.text(60, 370 + i * 24, `[${item.icon}] ${item.name} x${item.qty}`, {
+                fontSize: '16px', fill: '#aaaaaa', fontFamily: 'Courier New'
+            });
+        });
+
+        // Traders
+        this.add.text(400, 100, '── Kereskedők ──', { fontSize: '20px', fill: '#ffaa00', fontFamily: 'Courier New' });
+        const traders = [
+            { name: 'Szidorovich', desc: 'Fegyverek és lőszer', color: '#cc8844' },
+            { name: 'Professzor', desc: 'Artefaktumok, kutatás', color: '#4488cc' },
+            { name: 'Orvos', desc: 'Gyógyítás, elsősegély', color: '#44cc44' }
+        ];
+        traders.forEach((t, i) => {
+            const y = 140 + i * 80;
+            this.add.rectangle(550, y + 20, 300, 60, 0x1a1a1a, 0.8).setStrokeStyle(1, 0x333333);
+            this.add.text(420, y, t.name, { fontSize: '18px', fill: t.color, fontFamily: 'Courier New' });
+            this.add.text(420, y + 24, t.desc, { fontSize: '14px', fill: '#666666', fontFamily: 'Courier New' });
+        });
+
+        // Heal button
+        const healBtn = this.add.text(420, 380, '[ Gyógyítás - 30₽ ]', {
+            fontSize: '18px', fill: '#44ff44', fontFamily: 'Courier New'
+        }).setInteractive({ useHandCursor: true });
+        healBtn.on('pointerover', () => healBtn.setFill('#ffffff'));
+        healBtn.on('pointerout', () => healBtn.setFill('#44ff44'));
+        healBtn.on('pointerdown', () => {
+            if (PlayerState.rubles >= 30 && PlayerState.hp < PlayerState.maxHp) {
+                PlayerState.rubles -= 30;
+                PlayerState.hp = PlayerState.maxHp;
+                PlayerState.radiation = Math.max(0, PlayerState.radiation - 20);
+                this.scene.restart();
+            }
+        });
+
+        // Buy ammo
+        const ammoBtn = this.add.text(420, 420, '[ Lőszer vásárlás - 20₽ (+15) ]', {
+            fontSize: '18px', fill: '#ffaa00', fontFamily: 'Courier New'
+        }).setInteractive({ useHandCursor: true });
+        ammoBtn.on('pointerover', () => ammoBtn.setFill('#ffffff'));
+        ammoBtn.on('pointerout', () => ammoBtn.setFill('#ffaa00'));
+        ammoBtn.on('pointerdown', () => {
+            if (PlayerState.rubles >= 20) {
+                PlayerState.rubles -= 20;
+                PlayerState.ammo = Math.min(PlayerState.maxAmmo, PlayerState.ammo + 15);
+                this.scene.restart();
+            }
+        });
+
+        // Raid selection
+        this.add.text(GAME_W/2, 480, '── ZÓNA KIVÁLASZTÁSA ──', {
+            fontSize: '22px', fill: '#ff4444', fontFamily: 'Courier New'
+        }).setOrigin(0.5);
+
+        const zones = [
+            { name: 'ERDŐ', desc: 'Kezdő zóna - mutánsok, banditák', diff: '★☆☆', color: '#44aa44' },
+            { name: 'IPARI TERÜLET', desc: 'Erős ellenségek, magas sugárzás', diff: '★★★', color: '#aa4444', locked: true }
+        ];
+
+        zones.forEach((z, i) => {
+            const x = 300 + i * 400;
+            const btn = this.add.text(x, 540, `[ ${z.name} ]`, {
+                fontSize: '24px', fill: z.locked ? '#444444' : z.color, fontFamily: 'Courier New'
+            }).setOrigin(0.5);
+
+            this.add.text(x, 575, z.desc, { fontSize: '13px', fill: '#666666', fontFamily: 'Courier New' }).setOrigin(0.5);
+            this.add.text(x, 595, `Nehézség: ${z.diff}`, { fontSize: '14px', fill: '#888888', fontFamily: 'Courier New' }).setOrigin(0.5);
+
+            if (!z.locked) {
+                btn.setInteractive({ useHandCursor: true });
+                btn.on('pointerover', () => btn.setFill('#ffffff'));
+                btn.on('pointerout', () => btn.setFill(z.color));
+                btn.on('pointerdown', () => {
+                    PlayerState.hunger = 100;
+                    PlayerState.thirst = 100;
+                    PlayerState.inventory = [];
+                    this.scene.start('RaidScene', { zone: z.name });
+                });
+            }
+        });
+
+        this.add.text(GAME_W/2, GAME_H - 30, 'Kattints a zónára a raid indításához', {
+            fontSize: '14px', fill: '#555555', fontFamily: 'Courier New'
+        }).setOrigin(0.5);
+    }
+}
+
+// ============================================================
+// RAID SCENE (Main Gameplay)
+// ============================================================
+class RaidScene extends Phaser.Scene {
+    constructor() { super('RaidScene'); }
+
+    init(data) {
+        this.zoneName = data.zone || 'ERDŐ';
+        this.raidLoot = [];
+        this.extractTimer = 0;
+        this.extracting = false;
+        this.nearExtract = false;
+        this.lastFired = 0;
+        this.reloading = false;
+        this.showInventory = false;
+        this.dead = false;
+    }
+
+    create() {
+        PlayerState.raids++;
+        this.physics.world.setBounds(0, 0, MAP_W, MAP_H);
+
+        // Floor
+        this.add.tileSprite(MAP_W/2, MAP_H/2, MAP_W, MAP_H, 'forest_floor');
+
+        // Groups
+        this.obstacles = this.physics.add.staticGroup();
+        this.enemies = this.physics.add.group();
+        this.bullets = this.physics.add.group({ defaultKey: 'bullet', maxSize: 50 });
+        this.bolts = this.physics.add.group({ defaultKey: 'bolt', maxSize: 10 });
+        this.lootContainers = this.physics.add.staticGroup();
+        this.anomalies = this.physics.add.staticGroup();
+        this.radZones = this.physics.add.staticGroup();
+
+        // Procedural generation
+        this.generateMap();
+
+        // Player container
+        this.player = this.add.container(200, 200);
+        this.physics.world.enable(this.player);
+        this.player.body.setCollideWorldBounds(true);
+        this.player.body.setSize(36, 36);
+
+        this.playerBody = this.add.sprite(0, 0, 'player_diag');
+        this.playerWeapon = this.add.sprite(0, 5, 'weapon').setOrigin(0.1, 0.5);
+        this.player.add([this.playerBody, this.playerWeapon]);
+
+        // Extraction point (random)
+        const exX = Phaser.Math.Between(MAP_W - 600, MAP_W - 200);
+        const exY = Phaser.Math.Between(200, MAP_H - 200);
+        this.extractPoint = this.add.sprite(exX, exY, 'extract').setDepth(1);
+        this.physics.world.enable(this.extractPoint);
+        this.extractPoint.body.setCircle(28);
+
+        // Vision overlay
+        this.darkOverlay = this.add.graphics().setDepth(50).setScrollFactor(0);
+        this.laserLine = this.add.graphics().setDepth(5);
+
+        // Collisions
+        this.physics.add.collider(this.player, this.obstacles);
+        this.physics.add.collider(this.enemies, this.obstacles);
+        this.physics.add.overlap(this.bullets, this.enemies, this.hitEnemy, null, this);
+        this.physics.add.overlap(this.bullets, this.obstacles, (b) => b.destroy(), null, this);
+        this.physics.add.overlap(this.player, this.enemies, this.playerHit, null, this);
+        this.physics.add.overlap(this.player, this.anomalies, this.anomalyHit, null, this);
+        this.physics.add.overlap(this.player, this.lootContainers, null, this.tryLoot, this);
+        this.physics.add.overlap(this.player, this.extractPoint, this.nearExtraction, null, this);
+
+        // Camera
+        this.cameras.main.setBounds(0, 0, MAP_W, MAP_H);
+        this.cameras.main.startFollow(this.player, true, 0.1, 0.1);
+
+        // UI
+        this.createUI();
+
+        // Controls
+        this.cursors = this.input.keyboard.createCursorKeys();
+        this.wasd = this.input.keyboard.addKeys({
+            up: 'W', down: 'S', left: 'A', right: 'D'
+        });
+        this.input.keyboard.on('keydown-G', () => this.throwBolt());
+        this.input.keyboard.on('keydown-E', () => this.tryLootManual());
+        this.input.keyboard.on('keydown-R', () => this.reload());
+        this.input.keyboard.on('keydown-TAB', (e) => { e.preventDefault(); this.toggleInventory(); });
+
+        // Zone entry text
+        this.zoneText = this.add.text(GAME_W/2, GAME_H/2 - 50, `Belépés: ${this.zoneName}`, {
+            fontSize: '32px', fill: '#44ff44', fontFamily: 'Courier New', stroke: '#000', strokeThickness: 4
+        }).setOrigin(0.5).setScrollFactor(0).setDepth(100);
+        this.tweens.add({ targets: this.zoneText, alpha: 0, delay: 2000, duration: 1000,
+            onComplete: () => this.zoneText.destroy() });
+
+        // Survival tick
+        this.time.addEvent({ delay: 3000, callback: this.survivalTick, callbackScope: this, loop: true });
+
+        this.lastPlayerHit = 0;
+    }
+
+    generateMap() {
+        // Trees
+        for (let i = 0; i < 55; i++) {
+            const tx = Phaser.Math.Between(80, MAP_W - 80);
+            const ty = Phaser.Math.Between(80, MAP_H - 80);
+            if (Phaser.Math.Distance.Between(tx, ty, 200, 200) > 250) {
+                const tree = this.obstacles.create(tx, ty, 'tree').setOrigin(0.5, 0.85);
+                tree.refreshBody();
+                tree.body.setSize(24, 24).setOffset(20, 52);
+            }
+        }
+
+        // Rocks
+        for (let i = 0; i < 20; i++) {
+            const rx = Phaser.Math.Between(80, MAP_W - 80);
+            const ry = Phaser.Math.Between(80, MAP_H - 80);
+            const rock = this.obstacles.create(rx, ry, 'rock');
+            rock.refreshBody();
+            rock.body.setSize(30, 20).setOffset(9, 14);
+        }
+
+        // Enemies
+        const enemyTypes = ['mutant_dog', 'zombie', 'bandit'];
+        for (let i = 0; i < 18; i++) {
+            const ex = Phaser.Math.Between(300, MAP_W - 100);
+            const ey = Phaser.Math.Between(100, MAP_H - 100);
+            if (Phaser.Math.Distance.Between(ex, ey, 200, 200) > 350) {
+                const type = Phaser.Utils.Array.GetRandom(enemyTypes);
+                this.spawnEnemy(ex, ey, type);
+            }
+        }
+
+        // Loot crates
+        for (let i = 0; i < 12; i++) {
+            const lx = Phaser.Math.Between(150, MAP_W - 150);
+            const ly = Phaser.Math.Between(150, MAP_H - 150);
+            const crate = this.lootContainers.create(lx, ly, 'crate');
+            crate.refreshBody();
+            crate.lootType = 'crate';
+            crate.looted = false;
+            crate.setData('loot', this.rollLoot(2));
+        }
+
+        // Corpses
+        for (let i = 0; i < 6; i++) {
+            const cx = Phaser.Math.Between(200, MAP_W - 200);
+            const cy = Phaser.Math.Between(200, MAP_H - 200);
+            const corpse = this.lootContainers.create(cx, cy, 'corpse');
+            corpse.refreshBody();
+            corpse.lootType = 'corpse';
+            corpse.looted = false;
+            corpse.setData('loot', this.rollLoot(1));
+        }
+
+        // Anomalies
+        for (let i = 0; i < 8; i++) {
+            const ax = Phaser.Math.Between(200, MAP_W - 200);
+            const ay = Phaser.Math.Between(200, MAP_H - 200);
+            const anomaly = this.anomalies.create(ax, ay, 'anomaly');
+            anomaly.refreshBody();
+            anomaly.body.setCircle(18);
+            anomaly.setData('active', true);
+            this.tweens.add({ targets: anomaly, scaleX: 1.2, scaleY: 1.2, duration: 800, yoyo: true, repeat: -1 });
+        }
+
+        // Radiation zones
+        for (let i = 0; i < 4; i++) {
+            const rx = Phaser.Math.Between(400, MAP_W - 400);
+            const ry = Phaser.Math.Between(400, MAP_H - 400);
+            const rad = this.radZones.create(rx, ry, 'radzone');
+            rad.refreshBody();
+            rad.body.setCircle(36);
+            rad.setAlpha(0.6);
+        }
+    }
+
+    rollLoot(count) {
+        const items = [];
+        for (let i = 0; i < count; i++) {
+            const totalWeight = LOOT_TABLE.reduce((s, l) => s + l.weight, 0);
+            let roll = Phaser.Math.Between(0, totalWeight);
+            for (const item of LOOT_TABLE) {
+                roll -= item.weight;
+                if (roll <= 0) { items.push({ ...item }); break; }
+            }
+        }
+        return items;
+    }
+
+    spawnEnemy(x, y, type) {
+        const enemy = this.enemies.create(x, y, type);
+        enemy.setCollideWorldBounds(true);
+        enemy.enemyType = type;
+        enemy.hp = type === 'bandit' ? 4 : type === 'zombie' ? 3 : 2;
+        enemy.speed = type === 'mutant_dog' ? 160 : type === 'bandit' ? 80 : 60;
+        enemy.damage = type === 'bandit' ? 15 : type === 'zombie' ? 12 : 10;
+        enemy.attackRange = type === 'bandit' ? 350 : 250;
+        enemy.lastShot = 0;
+        enemy.setSize(30, 30);
+        return enemy;
+    }
+
+    createUI() {
+        const uiDepth = 60;
+        this.uiBg = this.add.rectangle(0, 0, GAME_W, 80, 0x000000, 0.7).setOrigin(0, 0).setScrollFactor(0).setDepth(uiDepth);
+
+        this.hpText = this.add.text(15, 10, '', { fontSize: '16px', fill: '#ff4444', fontFamily: 'Courier New' }).setScrollFactor(0).setDepth(uiDepth + 1);
+        this.ammoText = this.add.text(15, 32, '', { fontSize: '16px', fill: '#ffaa00', fontFamily: 'Courier New' }).setScrollFactor(0).setDepth(uiDepth + 1);
+        this.survText = this.add.text(15, 54, '', { fontSize: '14px', fill: '#888888', fontFamily: 'Courier New' }).setScrollFactor(0).setDepth(uiDepth + 1);
+
+        this.lootText = this.add.text(GAME_W - 15, 10, '', { fontSize: '14px', fill: '#44ff44', fontFamily: 'Courier New', align: 'right' }).setOrigin(1, 0).setScrollFactor(0).setDepth(uiDepth + 1);
+        this.extractText = this.add.text(GAME_W/2, GAME_H - 40, '', { fontSize: '18px', fill: '#44ff44', fontFamily: 'Courier New' }).setOrigin(0.5).setScrollFactor(0).setDepth(uiDepth + 1);
+
+        this.minimap = this.add.graphics().setScrollFactor(0).setDepth(uiDepth);
+        this.invPanel = this.add.container(0, 0).setScrollFactor(0).setDepth(uiDepth + 2).setVisible(false);
+
+        this.updateUI();
+    }
+
+    updateUI() {
+        this.hpText.setText(`❤ ${PlayerState.hp}/${PlayerState.maxHp}`);
+        this.ammoText.setText(`🔫 ${PlayerState.ammo}/${PlayerState.maxAmmo}  |  G: Szegecs(${PlayerState.bolts})  |  R: Újratöltés`);
+        this.survText.setText(`Éhség: ${Math.floor(PlayerState.hunger)}  |  Szomj: ${Math.floor(PlayerState.thirst)}  |  ☢ ${Math.floor(PlayerState.radiation)}`);
+
+        let lootStr = 'Loot:\n';
+        if (this.raidLoot.length === 0) lootStr += '(üres)';
+        else this.raidLoot.forEach(l => { lootStr += `[${l.icon}] ${l.name}\n`; });
+        this.lootText.setText(lootStr);
+    }
+
+    toggleInventory() {
+        this.showInventory = !this.showInventory;
+        this.invPanel.setVisible(this.showInventory);
+        if (this.showInventory) this.renderInventory();
+    }
+
+    renderInventory() {
+        this.invPanel.removeAll(true);
+        const bg = this.add.rectangle(GAME_W/2, GAME_H/2, 400, 300, 0x111111, 0.95).setStrokeStyle(2, 0x44ff44);
+        const title = this.add.text(0, -130, '── RAID LOOT ──', { fontSize: '20px', fill: '#44ff44', fontFamily: 'Courier New' }).setOrigin(0.5);
+        this.invPanel.add([bg, title]);
+
+        if (this.raidLoot.length === 0) {
+            this.invPanel.add(this.add.text(0, 0, '(Nincs loot)', { fontSize: '16px', fill: '#666', fontFamily: 'Courier New' }).setOrigin(0.5));
+        } else {
+            this.raidLoot.forEach((item, i) => {
+                const t = this.add.text(-150, -80 + i * 28, `[${item.icon}] ${item.name} (${item.value}₽)`, {
+                    fontSize: '16px', fill: '#ccc', fontFamily: 'Courier New'
+                });
+                this.invPanel.add(t);
+            });
+        }
+        this.invPanel.add(this.add.text(0, 120, 'TAB - bezárás', { fontSize: '14px', fill: '#555', fontFamily: 'Courier New' }).setOrigin(0.5));
+        this.invPanel.setPosition(GAME_W/2, GAME_H/2);
+    }
+
+    update(time, delta) {
+        if (this.dead) return;
+
+        // Movement
+        this.player.body.setVelocity(0);
+        const speed = 200;
+        if (this.cursors.left.isDown || this.wasd.left.isDown) this.player.body.setVelocityX(-speed);
+        else if (this.cursors.right.isDown || this.wasd.right.isDown) this.player.body.setVelocityX(speed);
+        if (this.cursors.up.isDown || this.wasd.up.isDown) this.player.body.setVelocityY(-speed);
+        else if (this.cursors.down.isDown || this.wasd.down.isDown) this.player.body.setVelocityY(speed);
+
+        // Aiming
+        const pointer = this.input.activePointer;
+        const worldPoint = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
+        const angle = Phaser.Math.Angle.Between(this.player.x, this.player.y, worldPoint.x, worldPoint.y);
+
+        this.playerWeapon.setRotation(angle);
+        if (Math.abs(angle) > Math.PI / 2) {
+            this.playerWeapon.setFlipY(true);
+            this.playerWeapon.x = -5;
+        } else {
+            this.playerWeapon.setFlipY(false);
+            this.playerWeapon.x = 5;
+        }
+
+        // 8-direction sprite
+        const deg = Phaser.Math.RadToDeg(angle);
+        if (deg >= -22.5 && deg < 22.5) { this.playerBody.setTexture('player_side'); this.playerBody.setFlipX(false); }
+        else if (deg >= 22.5 && deg < 67.5) { this.playerBody.setTexture('player_diag'); this.playerBody.setFlipX(false); }
+        else if (deg >= 67.5 && deg < 112.5) { this.playerBody.setTexture('player_diag'); this.playerBody.setFlipX(false); }
+        else if (deg >= 112.5 && deg < 157.5) { this.playerBody.setTexture('player_diag'); this.playerBody.setFlipX(true); }
+        else if (deg >= 157.5 || deg < -157.5) { this.playerBody.setTexture('player_side'); this.playerBody.setFlipX(true); }
+        else if (deg >= -157.5 && deg < -112.5) { this.playerBody.setTexture('player_back'); this.playerBody.setFlipX(true); }
+        else if (deg >= -112.5 && deg < -67.5) { this.playerBody.setTexture('player_back'); this.playerBody.setFlipX(false); }
+        else { this.playerBody.setTexture('player_back'); this.playerBody.setFlipX(false); }
+
+        // Laser sight
+        this.laserLine.clear();
+        this.laserLine.lineStyle(1, 0x00ff44, 0.4);
+        const gunLen = 38;
+        const bX = this.player.x + Math.cos(angle) * gunLen;
+        const bY = this.player.y + Math.sin(angle) * gunLen;
+        this.laserLine.lineBetween(bX, bY, worldPoint.x, worldPoint.y);
+
+        // Shooting
+        if (pointer.isDown && time > this.lastFired && !this.reloading && PlayerState.ammo > 0) {
+            const bullet = this.bullets.get(bX, bY);
+            if (bullet) {
+                bullet.setActive(true).setVisible(true).setRotation(angle);
+                const spread = (5 - PlayerState.weaponSkill) * 0.02;
+                const finalAngle = angle + Phaser.Math.FloatBetween(-spread, spread);
+                this.physics.velocityFromRotation(finalAngle, 900, bullet.body.velocity);
+            }
+            PlayerState.ammo--;
+            this.lastFired = time + 180;
+            this.updateUI();
+        }
+
+        // Enemy AI
+        this.enemies.children.each(enemy => {
+            if (!enemy.active) return;
+            const dist = Phaser.Math.Distance.Between(this.player.x, this.player.y, enemy.x, enemy.y);
+            if (dist < enemy.attackRange) {
+                const a = Phaser.Math.Angle.Between(enemy.x, enemy.y, this.player.x, this.player.y);
+                enemy.setRotation(a);
+                this.physics.velocityFromRotation(a, enemy.speed, enemy.body.velocity);
+
+                if (enemy.enemyType === 'bandit' && dist < 300 && time > enemy.lastShot) {
+                    enemy.lastShot = time + 1200;
+                }
+            } else {
+                enemy.body.setVelocity(0);
+            }
+        });
+
+        // Radiation check
+        this.radZones.children.each(rad => {
+            const d = Phaser.Math.Distance.Between(this.player.x, this.player.y, rad.x, rad.y);
+            if (d < 40) PlayerState.radiation = Math.min(100, PlayerState.radiation + 0.05);
+        });
+
+        // Extraction
+        if (this.extracting) {
+            this.extractTimer += delta;
+            const remaining = Math.max(0, 5 - this.extractTimer / 1000);
+            this.extractText.setText(`KIVONÁS... ${remaining.toFixed(1)}s`);
+            if (this.extractTimer >= 5000) {
+                this.extractSuccess();
+            }
+        } else if (this.nearExtract) {
+            this.extractText.setText('Maradj a zónában a kivonáshoz! (5 mp)');
+        } else {
+            this.extractText.setText('');
+        }
+
+        // Depth sorting
+        this.player.setDepth(this.player.y);
+        this.enemies.children.each(e => { if (e.active) e.setDepth(e.y); });
+
+        // FOV darkness
+        this.drawFOV(angle);
+
+        // Minimap
+        this.drawMinimap();
+
+        this.updateUI();
+
+        // Death checks
+        if (PlayerState.hp <= 0) this.playerDeath();
+        if (PlayerState.radiation >= 100) this.playerDeath();
+    }
+
+    drawFOV(angle) {
+        this.darkOverlay.clear();
+        const cx = this.player.x - this.cameras.main.scrollX;
+        const cy = this.player.y - this.cameras.main.scrollY;
+
+        this.darkOverlay.fillStyle(0x050505, 0.82);
+        this.darkOverlay.fillRect(0, 0, GAME_W, GAME_H);
+
+        // Vision cone
+        const coneLen = 420;
+        const coneAngle = Math.PI / 3;
+        this.darkOverlay.fillStyle(0x050505, 0);
+        this.darkOverlay.beginPath();
+        this.darkOverlay.moveTo(cx, cy);
+        this.darkOverlay.arc(cx, cy, coneLen, angle - coneAngle/2, angle + coneAngle/2, false);
+        this.darkOverlay.closePath();
+        this.darkOverlay.fillPath();
+
+        // Cut out vision area using blend (approximate with circle + cone brightness)
+        this.darkOverlay.fillStyle(0x050505, 0.55);
+        this.darkOverlay.fillCircle(cx, cy, 180);
+    }
+
+    drawMinimap() {
+        this.minimap.clear();
+        const mx = GAME_W - 130, my = GAME_H - 110, mw = 110, mh = 90;
+        this.minimap.fillStyle(0x000000, 0.6);
+        this.minimap.fillRect(mx, my, mw, mh);
+        this.minimap.lineStyle(1, 0x44ff44, 0.5);
+        this.minimap.strokeRect(mx, my, mw, mh);
+
+        const sx = mx + (this.player.x / MAP_W) * mw;
+        const sy = my + (this.player.y / MAP_H) * mh;
+        this.minimap.fillStyle(0x44ff44, 1);
+        this.minimap.fillCircle(sx, sy, 3);
+
+        const ex = mx + (this.extractPoint.x / MAP_W) * mw;
+        const ey = my + (this.extractPoint.y / MAP_H) * mh;
+        this.minimap.fillStyle(0xff4444, 1);
+        this.minimap.fillCircle(ex, ey, 4);
+    }
+
+    throwBolt() {
+        if (PlayerState.bolts <= 0) return;
+        PlayerState.bolts--;
+        const pointer = this.input.activePointer;
+        const wp = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
+        const angle = Phaser.Math.Angle.Between(this.player.x, this.player.y, wp.x, wp.y);
+        const bolt = this.bolts.get(this.player.x, this.player.y);
+        if (bolt) {
+            bolt.setActive(true).setVisible(true);
+            this.physics.velocityFromRotation(angle, 400, bolt.body.velocity);
+            this.time.delayedCall(1500, () => {
+                if (bolt.active) {
+                    this.anomalies.children.each(a => {
+                        if (a.getData('active') && Phaser.Math.Distance.Between(bolt.x, bolt.y, a.x, a.y) < 40) {
+                            a.setData('active', false);
+                            a.setTint(0x444444);
+                            this.tweens.add({ targets: a, alpha: 0, duration: 500 });
+                            const burst = this.add.circle(a.x, a.y, 5, 0xff0044, 0.8);
+                            this.tweens.add({ targets: burst, scaleX: 8, scaleY: 8, alpha: 0, duration: 600, onComplete: () => burst.destroy() });
+                        }
+                    });
+                    bolt.destroy();
+                }
+            });
+        }
+        this.updateUI();
+    }
+
+    reload() {
+        if (this.reloading || PlayerState.ammo >= PlayerState.maxAmmo) return;
+        this.reloading = true;
+        this.ammoText.setText('⟳ Újratöltés...');
+        this.time.delayedCall(1500, () => {
+            PlayerState.ammo = PlayerState.maxAmmo;
+            this.reloading = false;
+            this.updateUI();
+        });
+    }
+
+    tryLootManual() {
+        let closest = null, closestDist = 60;
+        this.lootContainers.children.each(c => {
+            if (c.looted) return;
+            const d = Phaser.Math.Distance.Between(this.player.x, this.player.y, c.x, c.y);
+            if (d < closestDist) { closest = c; closestDist = d; }
+        });
+        if (closest) this.lootItem(closest);
+    }
+
+    tryLoot(player, container) {
+        // Passive indicator only
+    }
+
+    lootItem(container) {
+        if (container.looted) return;
+        container.looted = true;
+        const items = container.getData('loot') || [];
+        items.forEach(item => this.raidLoot.push(item));
+        container.setAlpha(0.3);
+        const txt = this.add.text(container.x, container.y - 30, 'Loot!', {
+            fontSize: '14px', fill: '#44ff44', fontFamily: 'Courier New'
+        }).setOrigin(0.5);
+        this.tweens.add({ targets: txt, y: txt.y - 30, alpha: 0, duration: 1000, onComplete: () => txt.destroy() });
+        this.updateUI();
+    }
+
+    hitEnemy(bullet, enemy) {
+        if (!bullet.active || !enemy.active) return;
+        bullet.destroy();
+        enemy.hp--;
+        enemy.setTint(0xff0000);
+        this.time.delayedCall(80, () => { if (enemy.active) enemy.clearTint(); });
+
+        if (enemy.hp <= 0) {
+            PlayerState.kills++;
+            PlayerState.xp += enemy.enemyType === 'bandit' ? 25 : 15;
+            if (PlayerState.xp >= PlayerState.level * 100) {
+                PlayerState.level++;
+                PlayerState.xp = 0;
+                PlayerState.maxHp += 5;
+                PlayerState.weaponSkill = Math.min(5, PlayerState.weaponSkill + 1);
+            }
+            // Drop loot on death
+            const corpse = this.lootContainers.create(enemy.x, enemy.y, 'corpse');
+            corpse.refreshBody();
+            corpse.lootType = 'corpse';
+            corpse.looted = false;
+            corpse.setData('loot', this.rollLoot(1));
+            enemy.destroy();
+        }
+    }
+
+    playerHit(player, enemy) {
+        const now = this.time.now;
+        if (now - this.lastPlayerHit < 600) return;
+        this.lastPlayerHit = now;
+        PlayerState.hp -= enemy.damage;
+        this.playerBody.setTint(0xff0000);
+        this.time.delayedCall(150, () => this.playerBody.clearTint());
+        this.cameras.main.shake(100, 0.005);
+        this.updateUI();
+    }
+
+    anomalyHit(player, anomaly) {
+        if (!anomaly.getData('active')) return;
+        PlayerState.hp -= 2;
+        PlayerState.radiation += 0.5;
+        this.playerBody.setTint(0xff00ff);
+        this.time.delayedCall(100, () => this.playerBody.clearTint());
+    }
+
+    nearExtraction(player, extract) {
+        this.nearExtract = true;
+        if (!this.extracting) this.extracting = true;
+    }
+
+    survivalTick() {
+        PlayerState.hunger = Math.max(0, PlayerState.hunger - 1);
+        PlayerState.thirst = Math.max(0, PlayerState.thirst - 1.5);
+        if (PlayerState.hunger <= 0) PlayerState.hp -= 2;
+        if (PlayerState.thirst <= 0) PlayerState.hp -= 3;
+        if (PlayerState.radiation > 50) PlayerState.hp -= 1;
+        this.updateUI();
+    }
+
+    extractSuccess() {
+        PlayerState.extractions++;
+        this.raidLoot.forEach(item => {
+            PlayerState.rubles += item.value;
+            const existing = PlayerState.stash.find(s => s.id === item.id);
+            if (existing) existing.qty++;
+            else PlayerState.stash.push({ id: item.id, name: item.name, icon: item.icon, qty: 1 });
+        });
+        PlayerState.radiation = Math.max(0, PlayerState.radiation - 10);
+
+        this.dead = true;
+        this.add.rectangle(GAME_W/2, GAME_H/2, GAME_W, GAME_H, 0x000000, 0.7).setScrollFactor(0).setDepth(200);
+        this.add.text(GAME_W/2, GAME_H/2 - 40, 'KIVONÁS SIKERES!', {
+            fontSize: '36px', fill: '#44ff44', fontFamily: 'Courier New'
+        }).setOrigin(0.5).setScrollFactor(0).setDepth(201);
+
+        let lootSummary = `Loot: ${this.raidLoot.length} tárgy\n`;
+        this.raidLoot.forEach(l => lootSummary += `[${l.icon}] ${l.name} (+${l.value}₽)\n`);
+        this.add.text(GAME_W/2, GAME_H/2 + 20, lootSummary, {
+            fontSize: '16px', fill: '#aaaaaa', fontFamily: 'Courier New', align: 'center'
+        }).setOrigin(0.5).setScrollFactor(0).setDepth(201);
+
+        this.time.delayedCall(3000, () => this.scene.start('BunkerScene'));
+    }
+
+    playerDeath() {
+        this.dead = true;
+        this.raidLoot = [];
+        PlayerState.ammo = Math.max(0, PlayerState.ammo - 10);
+        PlayerState.rubles = Math.max(0, PlayerState.rubles - 20);
+
+        this.add.rectangle(GAME_W/2, GAME_H/2, GAME_W, GAME_H, 0x000000, 0.8).setScrollFactor(0).setDepth(200);
+        this.add.text(GAME_W/2, GAME_H/2 - 20, 'MEGHALTÁL A ZÓNÁBAN', {
+            fontSize: '36px', fill: '#ff4444', fontFamily: 'Courier New'
+        }).setOrigin(0.5).setScrollFactor(0).setDepth(201);
+        this.add.text(GAME_W/2, GAME_H/2 + 30, 'A loot elveszett...', {
+            fontSize: '18px', fill: '#888888', fontFamily: 'Courier New'
+        }).setOrigin(0.5).setScrollFactor(0).setDepth(201);
+
+        this.time.delayedCall(3000, () => this.scene.start('BunkerScene'));
+    }
+}
+
+// ============================================================
+// GAME CONFIG
+// ============================================================
+const config = {
+    type: Phaser.AUTO,
+    width: GAME_W,
+    height: GAME_H,
+    backgroundColor: '#0a0a0a',
+    physics: {
+        default: 'arcade',
+        arcade: { gravity: { y: 0 }, debug: false }
+    },
+    scene: [TitleScene, BunkerScene, RaidScene]
+};
+
+new Phaser.Game(config);
+</script>
+</body>
+</html>
