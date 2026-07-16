@@ -353,6 +353,8 @@ function startGame(userKey, user) {
         backgroundColor: '#000000',
         pixelArt: true,
         roundPixels: true,
+        antialias: false,
+        fps: { target: 60, min: 30 },
         physics: { default: 'arcade', arcade: { gravity: { y: 0 } } },
         scene: [BaseScene, MainScene]
     });
@@ -589,13 +591,11 @@ function installBrowserGestureBlock() {
     }, opts);
     document.addEventListener('dragstart', (e) => e.preventDefault(), opts);
 
-    // Edge swipe / hosszú jobb gomb: preventDefault a jobb gombra (globálisan)
+    // Edge swipe / hosszú jobb gomb: csak gomb eseményeken (NE minden egérmozgásra)
     const blockRightChrome = (e) => {
-        if (e.button === 2 || e.which === 3 || e.buttons === 2 || (e.buttons & 2) === 2) {
-            e.preventDefault();
-        }
+        if (e.button === 2 || e.which === 3) e.preventDefault();
     };
-    ['mousedown', 'mouseup', 'pointerdown', 'pointerup', 'pointermove', 'mousemove', 'auxclick'].forEach(ev => {
+    ['mousedown', 'mouseup', 'pointerdown', 'pointerup', 'auxclick'].forEach(ev => {
         document.addEventListener(ev, blockRightChrome, opts);
     });
 }
@@ -874,7 +874,7 @@ function placeBaseBuilding(scene, group, rect, tileKey) {
 }
 
 const LOBBY_PEER_ID = 'finalhands-betoppano-lobby-v1';
-const MP_SEND_MS = 50;
+const MP_SEND_MS = 100;
 
 function createRemoteAvatar(scene, id, name) {
     const body = scene.add.sprite(0, 0, 'torso_player').setTint(0x88aacc);
@@ -1041,8 +1041,11 @@ class LobbyNet {
             [...this.remotes.keys()].forEach(id => {
                 if (!seen.has(id)) this.removeRemote(id);
             });
-            this.status = `Online · ${1 + this.remotes.size} játékos`;
-            this.scene.refreshMpStatus();
+            const next = `Online · ${1 + this.remotes.size} játékos`;
+            if (this.status !== next) {
+                this.status = next;
+                this.scene.refreshMpStatus();
+            }
             return;
         }
         this.scene.onLobbyNetMsg(data);
@@ -1072,7 +1075,7 @@ class LobbyNet {
             name,
             x: Math.round(s.player.x),
             y: Math.round(s.player.y),
-            gunRot: s.gun.rotation,
+            gunRot: Math.round(s.gun.rotation * 100) / 100,
             flip: !!s.player.flipX,
             legFR: s.legFront.rotation,
             legBR: s.legBack.rotation
@@ -1083,12 +1086,20 @@ class LobbyNet {
         const now = performance.now();
         if (!force && now - this.lastSend < MP_SEND_MS) return;
         this.lastSend = now;
+        const state = this.localState();
+        if (!force && this._lastSent) {
+            const dx = Math.abs(state.x - this._lastSent.x);
+            const dy = Math.abs(state.y - this._lastSent.y);
+            const da = Math.abs(state.gunRot - this._lastSent.gunRot);
+            if (dx < 1 && dy < 1 && da < 0.04 && state.flip === this._lastSent.flip) return;
+        }
+        this._lastSent = state;
         if (this.isHost) {
             this.broadcastSnapshot();
             return;
         }
         if (this.hostConn && this.hostConn.open) {
-            this.hostConn.send({ t: 'state', p: this.localState() });
+            this.hostConn.send({ t: 'state', p: state });
         }
     }
 
@@ -1098,10 +1109,12 @@ class LobbyNet {
         this.conns.forEach((entry, peerId) => {
             if (entry.state) players.push({ ...entry.state, id: peerId });
         });
-        const msg = { t: 'snap', players };
-        this.conns.forEach(entry => {
-            if (entry.conn.open) entry.conn.send(msg);
-        });
+        if (this.conns.size > 0) {
+            const msg = { t: 'snap', players };
+            this.conns.forEach(entry => {
+                if (entry.conn.open) entry.conn.send(msg);
+            });
+        }
         const seen = new Set();
         this.conns.forEach((entry, peerId) => {
             if (!entry.state) return;
@@ -1111,8 +1124,11 @@ class LobbyNet {
         [...this.remotes.keys()].forEach(id => {
             if (!seen.has(id)) this.removeRemote(id);
         });
-        this.status = `Online (host) · ${1 + this.conns.size} játékos`;
-        this.scene.refreshMpStatus();
+        const next = `Online (host) · ${1 + this.conns.size} játékos`;
+        if (this.status !== next) {
+            this.status = next;
+            this.scene.refreshMpStatus();
+        }
     }
 
     upsertRemote(id, state) {
@@ -1384,9 +1400,10 @@ class BaseScene extends Phaser.Scene {
 
     refreshMpStatus() {
         if (!this.mpStatus || !this.lobbyNet) return;
-        this.mpStatus.setText(this.lobbyNet.status);
-        const online = /Online/.test(this.lobbyNet.status);
-        this.mpStatus.setColor(online ? '#8f8' : '#faa');
+        const text = this.lobbyNet.status;
+        if (this.mpStatus.text === text) return;
+        this.mpStatus.setText(text);
+        this.mpStatus.setColor(/Online/.test(text) ? '#8f8' : '#faa');
     }
 
     isInRaidZone(x, y) {
@@ -1614,7 +1631,7 @@ class MainScene extends Phaser.Scene {
         let placed = 0;
         let attempts = 0;
 
-        while (placed < 320 && attempts < 4000) {
+        while (placed < 120 && attempts < 2500) {
             attempts++;
             const x = Phaser.Math.Between(30, MAP_W - 30);
             const y = Phaser.Math.Between(30, MAP_H - 30);
@@ -1934,12 +1951,17 @@ class MainScene extends Phaser.Scene {
     drawFOV(angle) {
         if (this.player.dead || this.player.deathAnimating) {
             this.darkOverlay.clear();
+            this._fovKey = null;
             return;
         }
 
         const origin = getFlashlightOrigin(this.player, angle);
-        const cx = origin.x - this.cameras.main.scrollX;
-        const cy = origin.y - this.cameras.main.scrollY;
+        const cx = Math.round(origin.x - this.cameras.main.scrollX);
+        const cy = Math.round(origin.y - this.cameras.main.scrollY);
+        const ang = Math.round(angle * 40) / 40;
+        const key = cx + ',' + cy + ',' + ang;
+        if (this._fovKey === key) return;
+        this._fovKey = key;
 
         this.darkOverlay.clear();
 
@@ -2127,8 +2149,14 @@ class MainScene extends Phaser.Scene {
             }
         });
 
-        if (this.grass) {
+        if (this.grass && (time | 0) % 2 === 0) {
+            const cam = this.cameras.main;
+            const l = cam.scrollX - 40;
+            const r = cam.scrollX + GAME_W + 40;
+            const t = cam.scrollY - 40;
+            const b = cam.scrollY + GAME_H + 40;
             this.grass.children.each(tuft => {
+                if (tuft.x < l || tuft.x > r || tuft.y < t || tuft.y > b) return;
                 tuft.rotation = Math.sin(time * tuft.swaySpeed + tuft.swayPhase) * 0.12;
             });
         }
