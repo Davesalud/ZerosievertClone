@@ -68,6 +68,44 @@
         .auth-hint { margin: 14px 0 0; font-size: 10px; color: #777; text-align: center; line-height: 1.4; }
         #game-root { display: none; }
         #game-root.visible { display: block; }
+
+        #master-key-btn {
+            position: fixed; right: 14px; bottom: 14px; z-index: 2000;
+            padding: 8px 12px; background: #3a3a3a; border: 1px solid #666;
+            color: #bbb; font-family: 'Courier New', Courier, monospace; font-size: 11px;
+            cursor: pointer; letter-spacing: 0.04em;
+        }
+        #master-key-btn:hover { background: #4a4a4a; color: #eee; }
+        #master-panel {
+            display: none; position: fixed; right: 14px; bottom: 52px; z-index: 2001;
+            width: min(340px, 92vw); max-height: 55vh; overflow: auto;
+            padding: 14px; background: #333; border: 1px solid #666; color: #ddd;
+            font-family: 'Courier New', Courier, monospace; font-size: 12px;
+            box-shadow: 0 8px 28px rgba(0,0,0,0.5);
+        }
+        #master-panel.open { display: block; }
+        #master-panel h3 { margin: 0 0 8px; font-size: 13px; color: #eee; letter-spacing: 0.06em; }
+        #master-panel .master-pass-hint { margin: 0 0 10px; color: #aaa; font-size: 11px; }
+        #master-panel .master-pass-hint b { color: #ffe066; }
+        #master-gate { display: flex; flex-direction: column; gap: 8px; }
+        #master-gate input {
+            padding: 8px 10px; background: #222; border: 1px solid #555; color: #eee;
+            font-family: inherit; outline: none; user-select: text; -webkit-user-select: text;
+        }
+        #master-gate button, #master-panel .master-close {
+            padding: 8px; background: #555; border: 1px solid #777; color: #eee;
+            font-family: inherit; cursor: pointer;
+        }
+        #master-err { min-height: 14px; margin: 0; color: #c07070; font-size: 11px; }
+        #master-users { display: none; }
+        #master-users.open { display: block; }
+        #master-users ul { list-style: none; margin: 8px 0 0; padding: 0; }
+        #master-users li {
+            padding: 8px 0; border-bottom: 1px solid #444;
+            display: flex; flex-direction: column; gap: 2px;
+        }
+        #master-users .uname { color: #eee; font-weight: bold; }
+        #master-users .umeta { color: #888; font-size: 10px; }
     </style>
 </head>
 <body oncontextmenu="return false;">
@@ -113,6 +151,23 @@
         <p class="auth-hint">A fiók a böngészőben mentődik.<br>Később Coop / PvP multiplayerhez kell.</p>
     </div>
 </div>
+
+<button type="button" id="master-key-btn" title="Admin">Mester kulcs</button>
+<div id="master-panel">
+    <h3>MESTER KULCS</h3>
+    <p class="master-pass-hint">Jelszó: <b>446944</b></p>
+    <div id="master-gate">
+        <input type="password" id="master-pass-input" placeholder="Mester jelszó" maxlength="16">
+        <button type="button" id="master-unlock-btn">Feloldás</button>
+        <p id="master-err"></p>
+    </div>
+    <div id="master-users">
+        <p id="master-count" style="margin:0;color:#aaa;"></p>
+        <ul id="master-user-list"></ul>
+        <button type="button" class="master-close" id="master-close-btn" style="margin-top:10px;width:100%;">Bezárás</button>
+    </div>
+</div>
+
 <div id="game-root"></div>
 <script>
 const MAP_W = 2000;
@@ -157,6 +212,7 @@ const RAID_ZONE = [
 const AUTH_USERS_KEY = 'zs_users_v1';
 const AUTH_REMEMBER_KEY = 'zs_remember_v1';
 const AUTH_SESSION_KEY = 'zs_session_v1';
+const MASTER_PASSWORD = '446944';
 
 window.currentUser = null;
 
@@ -303,6 +359,84 @@ function initAuthUI() {
         setMsg('Fiók létrehozva.', true);
         startGame(res.key, res.user);
     });
+
+    initMasterKeyUI();
+}
+
+function formatUserDate(ts) {
+    if (!ts) return '—';
+    try {
+        return new Date(ts).toLocaleString('hu-HU');
+    } catch (_) {
+        return String(ts);
+    }
+}
+
+function renderMasterUserList() {
+    const users = loadUsers();
+    const keys = Object.keys(users);
+    const list = document.getElementById('master-user-list');
+    const count = document.getElementById('master-count');
+    count.textContent = keys.length ? `${keys.length} regisztrált felhasználó` : 'Még nincs regisztrált felhasználó.';
+    list.innerHTML = '';
+    keys
+        .sort((a, b) => (users[b].createdAt || 0) - (users[a].createdAt || 0))
+        .forEach(key => {
+            const u = users[key];
+            const li = document.createElement('li');
+            li.innerHTML = `<span class="uname">${u.display || key}</span>` +
+                `<span class="umeta">id: ${key} · ${formatUserDate(u.createdAt)}</span>`;
+            list.appendChild(li);
+        });
+}
+
+function initMasterKeyUI() {
+    const panel = document.getElementById('master-panel');
+    const gate = document.getElementById('master-gate');
+    const usersBox = document.getElementById('master-users');
+    const err = document.getElementById('master-err');
+    const passInput = document.getElementById('master-pass-input');
+
+    const closePanel = () => {
+        panel.classList.remove('open');
+        usersBox.classList.remove('open');
+        gate.style.display = '';
+        passInput.value = '';
+        err.textContent = '';
+    };
+
+    document.getElementById('master-key-btn').addEventListener('click', () => {
+        if (panel.classList.contains('open')) {
+            closePanel();
+            return;
+        }
+        panel.classList.add('open');
+        usersBox.classList.remove('open');
+        gate.style.display = '';
+        passInput.value = '';
+        err.textContent = '';
+        passInput.focus();
+    });
+
+    const tryUnlock = () => {
+        if (passInput.value !== MASTER_PASSWORD) {
+            err.textContent = 'Hibás mester jelszó.';
+            return;
+        }
+        err.textContent = '';
+        gate.style.display = 'none';
+        renderMasterUserList();
+        usersBox.classList.add('open');
+    };
+
+    document.getElementById('master-unlock-btn').addEventListener('click', tryUnlock);
+    passInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            tryUnlock();
+        }
+    });
+    document.getElementById('master-close-btn').addEventListener('click', closePanel);
 }
 
 document.addEventListener('DOMContentLoaded', initAuthUI);
