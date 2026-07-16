@@ -105,6 +105,35 @@
         }
         #master-users .uname { color: #eee; font-weight: bold; }
         #master-users .umeta { color: #888; font-size: 10px; }
+
+        #lobby-ctx {
+            display: none; position: fixed; z-index: 2500; min-width: 200px;
+            background: #3a3a3a; border: 1px solid #666; box-shadow: 0 8px 24px rgba(0,0,0,0.55);
+            font-family: 'Courier New', Courier, monospace; padding: 4px 0;
+        }
+        #lobby-ctx.open { display: block; }
+        #lobby-ctx .ctx-head {
+            padding: 6px 12px 8px; font-size: 10px; color: #888; border-bottom: 1px solid #505050;
+            letter-spacing: 0.04em;
+        }
+        #lobby-ctx button {
+            display: block; width: 100%; text-align: left; padding: 9px 12px;
+            background: transparent; border: none; color: #ddd; font-family: inherit;
+            font-size: 12px; cursor: pointer;
+        }
+        #lobby-ctx button:hover:not(:disabled) { background: #4e4e4e; color: #fff; }
+        #lobby-ctx button:disabled {
+            color: #666; cursor: default;
+        }
+        #lobby-ctx button .ctx-note { display: block; font-size: 9px; color: #777; margin-top: 2px; }
+        #lobby-ctx button:disabled .ctx-note { color: #555; }
+        #lobby-invite-toast {
+            display: none; position: fixed; left: 50%; bottom: 80px; transform: translateX(-50%);
+            z-index: 2501; padding: 10px 14px; background: #000000dd; border: 1px solid #c9a227;
+            color: #ffe066; font-family: 'Courier New', Courier, monospace; font-size: 13px;
+            text-align: center;
+        }
+        #lobby-invite-toast.open { display: block; }
     </style>
 </head>
 <body oncontextmenu="return false;">
@@ -167,6 +196,17 @@
 </div>
 
 <div id="game-root"></div>
+<div id="lobby-ctx">
+    <div class="ctx-head" id="lobby-ctx-head">Játékos</div>
+    <button type="button" data-act="raid" id="ctx-raid">
+        Raid-re hívása
+        <span class="ctx-note">Csak ha valaki a raid zónában áll</span>
+    </button>
+    <button type="button" data-act="trade" disabled>Cserekereskedelem. <span class="ctx-note">Inaktív</span></button>
+    <button type="button" data-act="friend" disabled>Barátfelvétel. <span class="ctx-note">Inaktív</span></button>
+    <button type="button" data-act="pvp" disabled>PvP. <span class="ctx-note">Inaktív</span></button>
+</div>
+<div id="lobby-invite-toast"></div>
 <script>
 const MAP_W = 2000;
 const MAP_H = 2000;
@@ -834,6 +874,8 @@ function syncRemoteAvatar(av, state) {
     av.legFront.setPosition(px + 4, py + 12);
     av.legFront.rotation = state.legFR || 0;
     av.legBack.rotation = state.legBR || 0;
+    av.x = px;
+    av.y = py;
     const d = py + 12;
     av.body.setDepth(d);
     av.legBack.setDepth(d + 0.01);
@@ -932,26 +974,59 @@ class LobbyNet {
     }
 
     onHostData(peerId, data) {
-        if (!data || data.t !== 'state') return;
-        const entry = this.conns.get(peerId);
-        if (entry) entry.state = { ...data.p, id: peerId };
-        if (entry && entry.state) this.upsertRemote(peerId, entry.state);
-        this.broadcastSnapshot();
+        if (!data) return;
+        if (data.t === 'state') {
+            const entry = this.conns.get(peerId);
+            if (entry) entry.state = { ...data.p, id: peerId };
+            if (entry && entry.state) this.upsertRemote(peerId, entry.state);
+            this.broadcastSnapshot();
+            return;
+        }
+        if (data.t === 'relay' && data.msg) {
+            const to = data.to;
+            const payload = { ...data.msg, from: peerId };
+            if (to === this.playerId) {
+                this.scene.onLobbyNetMsg(payload);
+            } else {
+                const target = this.conns.get(to);
+                if (target && target.conn.open) target.conn.send(payload);
+            }
+        }
     }
 
     onClientData(data) {
-        if (!data || data.t !== 'snap') return;
-        const seen = new Set();
-        (data.players || []).forEach(p => {
-            if (!p || p.id === this.playerId) return;
-            seen.add(p.id);
-            this.upsertRemote(p.id, p);
-        });
-        [...this.remotes.keys()].forEach(id => {
-            if (!seen.has(id)) this.removeRemote(id);
-        });
-        this.status = `Online · ${1 + this.remotes.size} játékos`;
-        this.scene.refreshMpStatus();
+        if (!data) return;
+        if (data.t === 'snap') {
+            const seen = new Set();
+            (data.players || []).forEach(p => {
+                if (!p || p.id === this.playerId) return;
+                seen.add(p.id);
+                this.upsertRemote(p.id, p);
+            });
+            [...this.remotes.keys()].forEach(id => {
+                if (!seen.has(id)) this.removeRemote(id);
+            });
+            this.status = `Online · ${1 + this.remotes.size} játékos`;
+            this.scene.refreshMpStatus();
+            return;
+        }
+        this.scene.onLobbyNetMsg(data);
+    }
+
+    sendToPeer(peerId, msg) {
+        const payload = { ...msg, from: this.playerId };
+        if (this.isHost) {
+            if (peerId === this.playerId) {
+                this.scene.onLobbyNetMsg(payload);
+                return;
+            }
+            const entry = this.conns.get(peerId);
+            if (entry && entry.conn.open) entry.conn.send(payload);
+            return;
+        }
+        if (this.hostConn && this.hostConn.open) {
+            this.hostConn.send({ t: 'relay', to: peerId, msg });
+        }
     }
 
     localState() {
@@ -1118,8 +1193,8 @@ class BaseScene extends Phaser.Scene {
             fontSize: '12px', fill: '#aaaaaa', fontFamily: 'Courier New', backgroundColor: '#00000088', padding: 3
         }).setScrollFactor(0).setDepth(10001);
 
-        this.hintText = this.add.text(GAME_W / 2, GAME_H - 36, 'WASD – mozgás  |  Sárga zóna: E – Raid indítása', {
-            fontSize: '13px', fill: '#c8c8c8', fontFamily: 'Courier New',
+        this.hintText = this.add.text(GAME_W / 2, GAME_H - 36, 'WASD – mozgás  |  Jobb klikk játékoson – menü  |  Sárga: E – Raid', {
+            fontSize: '12px', fill: '#c8c8c8', fontFamily: 'Courier New',
             backgroundColor: '#00000099', padding: 6
         }).setOrigin(0.5).setScrollFactor(0).setDepth(10001);
 
@@ -1133,13 +1208,143 @@ class BaseScene extends Phaser.Scene {
             backgroundColor: '#000000aa', padding: 5
         }).setOrigin(1, 0).setScrollFactor(0).setDepth(10001);
 
+        this.ctxTargetId = null;
+        this.pendingRaidInvite = null;
+        this.setupLobbyContextMenu();
+
         this.events.once('shutdown', () => {
+            this.hideLobbyCtx();
+            this.hideInviteToast();
             if (this.lobbyNet) this.lobbyNet.destroy();
             this.lobbyNet = null;
         });
 
         this.lobbyNet = new LobbyNet(this);
         this.lobbyNet.start();
+    }
+
+    setupLobbyContextMenu() {
+        const menu = document.getElementById('lobby-ctx');
+        const raidBtn = document.getElementById('ctx-raid');
+
+        this.input.on('pointerdown', (pointer) => {
+            if (!pointer.rightButtonDown()) {
+                if (!menu.contains(document.activeElement)) this.hideLobbyCtx();
+                return;
+            }
+            pointer.event.preventDefault();
+            const worldX = pointer.worldX;
+            const worldY = pointer.worldY;
+            const hit = this.findRemoteAt(worldX, worldY);
+            if (!hit) {
+                this.hideLobbyCtx();
+                return;
+            }
+            this.openLobbyCtx(hit, pointer.event.clientX, pointer.event.clientY);
+        });
+
+        document.addEventListener('mousedown', (e) => {
+            if (!menu.classList.contains('open')) return;
+            if (!menu.contains(e.target)) this.hideLobbyCtx();
+        });
+
+        raidBtn.addEventListener('click', () => {
+            if (raidBtn.disabled || !this.ctxTargetId || !this.lobbyNet) return;
+            const name = (window.currentUser && window.currentUser.name) || 'Player';
+            this.lobbyNet.sendToPeer(this.ctxTargetId, {
+                t: 'raid_invite',
+                fromName: name
+            });
+            this.raidPrompt.setText('Raid meghívó elküldve…').setVisible(true);
+            this.time.delayedCall(1800, () => {
+                if (!this.pendingRaidInvite && !this.inRaidZone) this.raidPrompt.setVisible(false);
+            });
+            this.hideLobbyCtx();
+        });
+    }
+
+    findRemoteAt(wx, wy) {
+        if (!this.lobbyNet) return null;
+        let best = null;
+        let bestDist = 36;
+        this.lobbyNet.remotes.forEach(av => {
+            const d = Phaser.Math.Distance.Between(wx, wy, av.x || 0, av.y || 0);
+            if (d < bestDist) {
+                bestDist = d;
+                best = av;
+            }
+        });
+        return best;
+    }
+
+    openLobbyCtx(av, clientX, clientY) {
+        const menu = document.getElementById('lobby-ctx');
+        const head = document.getElementById('lobby-ctx-head');
+        const raidBtn = document.getElementById('ctx-raid');
+        this.ctxTargetId = av.id;
+        head.textContent = av.name || 'Játékos';
+
+        const meIn = this.isInRaidZone(this.player.x, this.player.y);
+        const themIn = this.isInRaidZone(av.x || 0, av.y || 0);
+        const canRaid = meIn || themIn;
+        raidBtn.disabled = !canRaid;
+        raidBtn.querySelector('.ctx-note').textContent = canRaid
+            ? 'Meghívó küldése a játékosnak'
+            : 'Csak ha valaki a raid zónában áll';
+
+        menu.classList.add('open');
+        const pad = 8;
+        let left = clientX;
+        let top = clientY;
+        menu.style.left = '0px';
+        menu.style.top = '0px';
+        const rect = menu.getBoundingClientRect();
+        if (left + rect.width > window.innerWidth - pad) left = window.innerWidth - rect.width - pad;
+        if (top + rect.height > window.innerHeight - pad) top = window.innerHeight - rect.height - pad;
+        menu.style.left = Math.max(pad, left) + 'px';
+        menu.style.top = Math.max(pad, top) + 'px';
+    }
+
+    hideLobbyCtx() {
+        const menu = document.getElementById('lobby-ctx');
+        if (menu) menu.classList.remove('open');
+        this.ctxTargetId = null;
+    }
+
+    showInviteToast(text) {
+        const el = document.getElementById('lobby-invite-toast');
+        if (!el) return;
+        el.textContent = text;
+        el.classList.add('open');
+    }
+
+    hideInviteToast() {
+        const el = document.getElementById('lobby-invite-toast');
+        if (el) el.classList.remove('open');
+    }
+
+    onLobbyNetMsg(msg) {
+        if (!msg || this.raidStarting) return;
+        if (msg.t === 'raid_invite') {
+            this.pendingRaidInvite = { from: msg.from, name: msg.fromName || 'Játékos' };
+            this.showInviteToast(`${this.pendingRaidInvite.name} raidre hívott — [E] Elfogadás`);
+            this.raidPrompt.setText('[ E ] – Meghívó elfogadása').setVisible(true);
+            return;
+        }
+        if (msg.t === 'raid_accept') {
+            this.hideInviteToast();
+            this.pendingRaidInvite = null;
+            this.startRaid();
+        }
+    }
+
+    acceptRaidInvite() {
+        if (!this.pendingRaidInvite || !this.lobbyNet) return;
+        const from = this.pendingRaidInvite.from;
+        this.lobbyNet.sendToPeer(from, { t: 'raid_accept' });
+        this.hideInviteToast();
+        this.pendingRaidInvite = null;
+        this.startRaid();
     }
 
     refreshMpStatus() {
@@ -1156,6 +1361,8 @@ class BaseScene extends Phaser.Scene {
     startRaid() {
         if (this.raidStarting) return;
         this.raidStarting = true;
+        this.hideLobbyCtx();
+        this.hideInviteToast();
         if (this.lobbyNet) {
             this.lobbyNet.destroy();
             this.lobbyNet = null;
@@ -1186,6 +1393,12 @@ class BaseScene extends Phaser.Scene {
         if (this.lobbyNet) this.lobbyNet.sendLocal(false);
 
         this.inRaidZone = this.isInRaidZone(this.player.x, this.player.y);
+
+        if (this.pendingRaidInvite && !this.raidStarting) {
+            if (Phaser.Input.Keyboard.JustDown(this.keys.E)) this.acceptRaidInvite();
+            return;
+        }
+
         if (this.inRaidZone && !this.raidStarting) {
             this.raidPrompt.setText('[ E ] – Raid indítása').setVisible(true);
             if (Phaser.Input.Keyboard.JustDown(this.keys.E)) this.startRaid();
