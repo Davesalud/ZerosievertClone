@@ -9,9 +9,17 @@
     <style>
         * { box-sizing: border-box; }
         body { margin: 0; padding: 0; display: flex; justify-content: center; align-items: center; height: 100vh; background: #000; font-family: 'Courier New', Courier, monospace; }
+        html, body {
+            overscroll-behavior: none;
+            -webkit-touch-callout: none;
+            -webkit-user-drag: none;
+        }
+        canvas, body, #game-root {
+            user-select: none; -webkit-user-select: none;
+            touch-action: none; -ms-touch-action: none;
+            -webkit-touch-callout: none;
+        }
         canvas { border: 4px solid #000; box-shadow: 0 0 0 2px #111; image-rendering: pixelated; touch-action: none; -webkit-user-drag: none; }
-        html, body { overscroll-behavior: none; }
-        canvas, body { user-select: none; -webkit-user-select: none; touch-action: none; -ms-touch-action: none; }
 
         #auth-screen {
             position: fixed; inset: 0; z-index: 1000;
@@ -335,6 +343,8 @@ function startGame(userKey, user) {
     const root = document.getElementById('game-root');
     root.classList.add('visible');
 
+    installBrowserGestureBlock();
+
     new Phaser.Game({
         type: Phaser.AUTO,
         width: GAME_W,
@@ -477,8 +487,6 @@ function initMasterKeyUI() {
     document.getElementById('master-close-btn').addEventListener('click', closePanel);
 }
 
-document.addEventListener('DOMContentLoaded', initAuthUI);
-
 function getFlashlightOrigin(player, angle) {
     return {
         x: player.x + Math.cos(angle) * 14,
@@ -516,59 +524,86 @@ function getVisionStrength(tx, ty, ox, oy, aimAngle) {
 }
 
 function blockBrowserMouseMenus(canvas) {
-    if (!canvas) return;
+    if (!canvas || canvas.dataset.gestureBlock === '1') return;
+    canvas.dataset.gestureBlock = '1';
 
     canvas.oncontextmenu = () => false;
 
     const isRightBtn = (e) => e.button === 2 || e.which === 3;
     const isRightHeld = (e) => e.buttons === 2 || (e.buttons & 2) === 2;
 
-    const stopRight = (e) => {
-        if (isRightBtn(e)) {
-            e.preventDefault();
-            e.stopImmediatePropagation();
-            return false;
-        }
+    // Csak preventDefault – NE stopImmediatePropagation, különben a lobby jobb klikk menü elhal
+    const stopMenu = (e) => {
+        e.preventDefault();
+        return false;
     };
 
-    const stopRightDrag = (e) => {
-        if (isRightHeld(e)) {
+    const stopRightDefault = (e) => {
+        if (isRightBtn(e) || isRightHeld(e)) {
             e.preventDefault();
-            e.stopImmediatePropagation();
+            return false;
         }
     };
 
     const onPointerDown = (e) => {
         if (e.button !== 2) return;
         e.preventDefault();
-        e.stopImmediatePropagation();
         try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
     };
 
     const onPointerUp = (e) => {
         if (e.button !== 2) return;
         e.preventDefault();
-        e.stopImmediatePropagation();
         try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
     };
 
     const opts = { capture: true, passive: false };
-    const targets = [window, document, document.body, canvas];
 
-    targets.forEach(t => {
-        ['contextmenu', 'mousedown', 'mouseup', 'pointerdown', 'pointerup', 'auxclick', 'pointercancel'].forEach(ev => {
-            t.addEventListener(ev, stopRight, opts);
-        });
-        ['mousemove', 'pointermove', 'drag', 'dragstart'].forEach(ev => {
-            t.addEventListener(ev, stopRightDrag, opts);
-        });
+    canvas.addEventListener('contextmenu', stopMenu, opts);
+    ['mousedown', 'mouseup', 'pointerdown', 'pointerup', 'auxclick', 'pointercancel'].forEach(ev => {
+        canvas.addEventListener(ev, stopRightDefault, opts);
     });
-
+    ['mousemove', 'pointermove', 'drag', 'dragstart'].forEach(ev => {
+        canvas.addEventListener(ev, stopRightDefault, opts);
+    });
     canvas.addEventListener('pointerdown', onPointerDown, opts);
     canvas.addEventListener('pointerup', onPointerUp, opts);
-    canvas.addEventListener('pointermove', stopRightDrag, opts);
-    document.addEventListener('selectstart', (e) => e.preventDefault(), opts);
+    canvas.addEventListener('lostpointercapture', (e) => e.preventDefault(), opts);
 }
+
+function installBrowserGestureBlock() {
+    if (window.__fhGestureBlock) return;
+    window.__fhGestureBlock = true;
+
+    const stopMenu = (e) => {
+        e.preventDefault();
+        return false;
+    };
+    const opts = { capture: true, passive: false };
+
+    document.addEventListener('contextmenu', stopMenu, opts);
+    window.addEventListener('contextmenu', stopMenu, opts);
+    document.addEventListener('selectstart', (e) => {
+        if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+        e.preventDefault();
+    }, opts);
+    document.addEventListener('dragstart', (e) => e.preventDefault(), opts);
+
+    // Edge swipe / hosszú jobb gomb: preventDefault a jobb gombra (globálisan)
+    const blockRightChrome = (e) => {
+        if (e.button === 2 || e.which === 3 || e.buttons === 2 || (e.buttons & 2) === 2) {
+            e.preventDefault();
+        }
+    };
+    ['mousedown', 'mouseup', 'pointerdown', 'pointerup', 'pointermove', 'mousemove', 'auxclick'].forEach(ev => {
+        document.addEventListener(ev, blockRightChrome, opts);
+    });
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    installBrowserGestureBlock();
+    initAuthUI();
+});
 
 function createPixelArt(scene, key, ascii, palette, scale = MODULAR_PX) {
     const height = ascii.length;
