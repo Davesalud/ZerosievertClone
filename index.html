@@ -3,927 +3,1485 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>ZERO Sievert Clone</title>
+    <title>Final Hands</title>
     <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
     <style>
-        * { margin: 0; padding: 0; box-sizing: border-box; }
-        body {
-            background: #0a0a0a;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            height: 100vh;
-            overflow: hidden;
-            font-family: 'Courier New', monospace;
+        * { box-sizing: border-box; }
+        body { margin: 0; padding: 0; display: flex; justify-content: center; align-items: center; height: 100vh; background: #000; font-family: 'Courier New', Courier, monospace; }
+        canvas { border: 4px solid #000; box-shadow: 0 0 0 2px #111; image-rendering: pixelated; touch-action: none; -webkit-user-drag: none; }
+        html, body { overscroll-behavior: none; }
+        canvas, body { user-select: none; -webkit-user-select: none; touch-action: none; -ms-touch-action: none; }
+
+        #auth-screen {
+            position: fixed; inset: 0; z-index: 1000;
+            display: flex; align-items: center; justify-content: center;
+            background: linear-gradient(165deg, #3a3a3a 0%, #2a2a2a 40%, #1e1e1e 100%);
+            color: #d0d0d0;
         }
-        canvas { border: 2px solid #1a2a1a; image-rendering: pixelated; }
+        #auth-screen.hidden { display: none; }
+        .auth-panel {
+            width: min(360px, 92vw);
+            padding: 28px 26px 22px;
+            background: #4a4a4a;
+            border: 1px solid #666;
+            box-shadow: 0 12px 40px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.06);
+        }
+        .auth-brand {
+            font-size: 28px; font-weight: bold; letter-spacing: 0.08em;
+            color: #ececec; margin: 0 0 4px; text-align: center;
+        }
+        .auth-sub {
+            margin: 0 0 22px; text-align: center; font-size: 11px;
+            color: #9a9a9a; letter-spacing: 0.12em; text-transform: uppercase;
+        }
+        .auth-tabs { display: flex; gap: 0; margin-bottom: 18px; border-bottom: 1px solid #5c5c5c; }
+        .auth-tab {
+            flex: 1; padding: 10px; background: transparent; border: none;
+            color: #888; font-family: inherit; font-size: 13px; cursor: pointer;
+            border-bottom: 2px solid transparent; margin-bottom: -1px;
+        }
+        .auth-tab.active { color: #eee; border-bottom-color: #c8c8c8; }
+        .auth-form { display: none; flex-direction: column; gap: 12px; }
+        .auth-form.active { display: flex; }
+        .auth-form label { display: flex; flex-direction: column; gap: 5px; font-size: 11px; color: #b0b0b0; }
+        .auth-form input[type="text"],
+        .auth-form input[type="password"] {
+            padding: 10px 12px; background: #2f2f2f; border: 1px solid #5a5a5a;
+            color: #eee; font-family: inherit; font-size: 14px; outline: none;
+            user-select: text; -webkit-user-select: text;
+        }
+        .auth-form input:focus { border-color: #8a8a8a; }
+        .auth-row { display: flex; align-items: center; gap: 8px; font-size: 12px; color: #aaa; }
+        .auth-row input { accent-color: #888; }
+        .auth-btn {
+            margin-top: 6px; padding: 12px; background: #5e5e5e; border: 1px solid #777;
+            color: #f0f0f0; font-family: inherit; font-size: 14px; font-weight: bold;
+            letter-spacing: 0.06em; cursor: pointer; text-transform: uppercase;
+        }
+        .auth-btn:hover { background: #6a6a6a; }
+        .auth-btn:active { background: #555; }
+        .auth-msg {
+            min-height: 18px; margin: 4px 0 0; font-size: 12px; text-align: center;
+            color: #c07070;
+        }
+        .auth-msg.ok { color: #7ab87a; }
+        .auth-hint { margin: 14px 0 0; font-size: 10px; color: #777; text-align: center; line-height: 1.4; }
+        #game-root { display: none; }
+        #game-root.visible { display: block; }
     </style>
 </head>
-<body>
+<body oncontextmenu="return false;">
+<div id="auth-screen">
+    <div class="auth-panel">
+        <h1 class="auth-brand">FINAL HANDS</h1>
+        <p class="auth-sub">Coop / PvP account</p>
+        <div class="auth-tabs">
+            <button type="button" class="auth-tab active" data-tab="login">Bejelentkezés</button>
+            <button type="button" class="auth-tab" data-tab="register">Regisztráció</button>
+        </div>
+
+        <form id="login-form" class="auth-form active" autocomplete="on">
+            <label>Felhasználónév
+                <input type="text" id="login-user" name="username" maxlength="24" required autocomplete="username">
+            </label>
+            <label>Jelszó
+                <input type="password" id="login-pass" name="password" maxlength="64" required autocomplete="current-password">
+            </label>
+            <label class="auth-row">
+                <input type="checkbox" id="login-remember"> Adatok megjegyzése
+            </label>
+            <button type="submit" class="auth-btn">Belépés</button>
+        </form>
+
+        <form id="register-form" class="auth-form" autocomplete="on">
+            <label>Felhasználónév
+                <input type="text" id="reg-user" name="username" maxlength="24" required autocomplete="username">
+            </label>
+            <label>Jelszó
+                <input type="password" id="reg-pass" name="password" maxlength="64" required autocomplete="new-password">
+            </label>
+            <label>Jelszó újra
+                <input type="password" id="reg-pass2" name="password2" maxlength="64" required autocomplete="new-password">
+            </label>
+            <label class="auth-row">
+                <input type="checkbox" id="reg-remember" checked> Adatok megjegyzése
+            </label>
+            <button type="submit" class="auth-btn">Fiók létrehozása</button>
+        </form>
+
+        <p id="auth-msg" class="auth-msg"></p>
+        <p class="auth-hint">A fiók a böngészőben mentődik.<br>Később Coop / PvP multiplayerhez kell.</p>
+    </div>
+</div>
+<div id="game-root"></div>
 <script>
-// ============================================================
-// ZERO SIEVERT CLONE - Phaser 3 Top-Down Extraction Shooter
-// ============================================================
+const MAP_W = 2000;
+const MAP_H = 2000;
+const GAME_W = 800;
+const GAME_H = 600;
+const MODULAR_PX = 2;
+const GUN_BARREL = 15;
 
-const MAP_W = 2800;
-const MAP_H = 2200;
-const GAME_W = 1024;
-const GAME_H = 768;
+const FOW_DARKNESS = 0.07;
+const FOW_BEAM_LEN = 430;
+const FOW_BEAM_HALF = Math.PI / 6.5;
+const FOW_ERASE_BEAM = 0.07;
+const FOW_PERIPH_HALF = (130 / 2) * (Math.PI / 180);
+const FOW_PERIPH_ERASE = 0.03;
 
-// Global persistent player state (survives between raids)
-const PlayerState = {
-    hp: 100, maxHp: 100,
-    hunger: 100, thirst: 100, radiation: 0,
-    ammo: 30, maxAmmo: 30,
-    bolts: 5,
-    rubles: 120,
-    level: 1, xp: 0,
-    inventory: [],
-    stash: [
-        { id: 'medkit', name: 'Elsősegély', icon: '+', qty: 2 },
-        { id: 'water', name: 'Víz', icon: 'W', qty: 3 },
-        { id: 'food', name: 'Konserve', icon: 'F', qty: 2 }
-    ],
-    weaponSkill: 1,
-    kills: 0,
-    raids: 0,
-    extractions: 0
-};
+const TREE_IMG_URL = 'https://i.ibb.co/rfNq9KQj/Daves.png';
+const TREE_IMG_LOCAL = './assets/Daves.png';
 
-const LOOT_TABLE = [
-    { id: 'ammo', name: 'Lőszer', icon: 'A', weight: 30, value: 5 },
-    { id: 'medkit', name: 'Elsősegély', icon: '+', weight: 15, value: 40 },
-    { id: 'water', name: 'Víz', icon: 'W', weight: 20, value: 10 },
-    { id: 'food', name: 'Konserve', icon: 'F', weight: 20, value: 15 },
-    { id: 'artifact', name: 'Artefaktum', icon: '*', weight: 5, value: 200 },
-    { id: 'scrap', name: 'Salak', icon: 'S', weight: 25, value: 8 },
-    { id: 'bolt_pack', name: 'Szegecscsomag', icon: 'B', weight: 10, value: 12 }
+const BASE_W = 1400;
+const BASE_H = 1000;
+const BASE_SPAWN = { x: 1120, y: 480 };
+
+// Katonai tábor épületei (vázlat szerint) – {x,y,w,h} bal-felső sarok
+const BASE_BUILDINGS = [
+    { x: 90, y: 100, w: 90, h: 280 },   // bal függőleges (L)
+    { x: 180, y: 100, w: 220, h: 90 },   // bal felső vízszintes (L)
+    { x: 620, y: 90, w: 80, h: 220 },    // középső-felső függőleges
+    { x: 920, y: 110, w: 260, h: 90 },   // jobb felső vízszintes
+    { x: 540, y: 400, w: 200, h: 80 },   // központi barakk
+    { x: 360, y: 380, w: 50, h: 50 },    // kis raktár / konténer
+    { x: 1000, y: 540, w: 100, h: 220 }, // jobb alsó függőleges
+    { x: 960, y: 780, w: 220, h: 70 }    // jobb alsó vízszintes
 ];
 
-// ============================================================
-// TEXTURE GENERATION
-// ============================================================
-function generateTextures(scene) {
+// Sárga L alakú raid zóna (két téglalap)
+const RAID_ZONE = [
+    { x: 60, y: 560, w: 220, h: 360 },
+    { x: 60, y: 780, w: 620, h: 140 }
+];
+
+const AUTH_USERS_KEY = 'zs_users_v1';
+const AUTH_REMEMBER_KEY = 'zs_remember_v1';
+const AUTH_SESSION_KEY = 'zs_session_v1';
+
+window.currentUser = null;
+
+function authHash(str) {
+    let h = 2166136261;
+    for (let i = 0; i < str.length; i++) {
+        h ^= str.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+    }
+    return (h >>> 0).toString(16);
+}
+
+function loadUsers() {
+    try {
+        return JSON.parse(localStorage.getItem(AUTH_USERS_KEY) || '{}');
+    } catch (_) {
+        return {};
+    }
+}
+
+function saveUsers(users) {
+    localStorage.setItem(AUTH_USERS_KEY, JSON.stringify(users));
+}
+
+function normalizeUser(name) {
+    return String(name || '').trim().toLowerCase();
+}
+
+function registerUser(username, password) {
+    const key = normalizeUser(username);
+    if (key.length < 3) return { ok: false, msg: 'Felhasználónév legalább 3 karakter.' };
+    if (!/^[a-z0-9_\-.]+$/i.test(username.trim())) {
+        return { ok: false, msg: 'Csak betű, szám, _ - . engedélyezett.' };
+    }
+    if (password.length < 4) return { ok: false, msg: 'Jelszó legalább 4 karakter.' };
+    const users = loadUsers();
+    if (users[key]) return { ok: false, msg: 'Ez a felhasználónév már foglalt.' };
+    users[key] = {
+        display: username.trim(),
+        pass: authHash(password),
+        createdAt: Date.now()
+    };
+    saveUsers(users);
+    return { ok: true, user: users[key], key };
+}
+
+function loginUser(username, password) {
+    const key = normalizeUser(username);
+    const users = loadUsers();
+    const user = users[key];
+    if (!user || user.pass !== authHash(password)) {
+        return { ok: false, msg: 'Hibás felhasználónév vagy jelszó.' };
+    }
+    return { ok: true, user, key };
+}
+
+function setRemember(username, password, on) {
+    if (on) {
+        localStorage.setItem(AUTH_REMEMBER_KEY, JSON.stringify({ u: username, p: password }));
+    } else {
+        localStorage.removeItem(AUTH_REMEMBER_KEY);
+    }
+}
+
+function getRemember() {
+    try {
+        return JSON.parse(localStorage.getItem(AUTH_REMEMBER_KEY) || 'null');
+    } catch (_) {
+        return null;
+    }
+}
+
+function startGame(userKey, user) {
+    window.currentUser = {
+        id: userKey,
+        name: user.display,
+        createdAt: user.createdAt
+    };
+    sessionStorage.setItem(AUTH_SESSION_KEY, JSON.stringify(window.currentUser));
+
+    document.getElementById('auth-screen').classList.add('hidden');
+    const root = document.getElementById('game-root');
+    root.classList.add('visible');
+
+    new Phaser.Game({
+        type: Phaser.AUTO,
+        width: GAME_W,
+        height: GAME_H,
+        parent: 'game-root',
+        backgroundColor: '#000000',
+        pixelArt: true,
+        roundPixels: true,
+        physics: { default: 'arcade', arcade: { gravity: { y: 0 } } },
+        scene: [BaseScene, MainScene]
+    });
+}
+
+function initAuthUI() {
+    const msg = document.getElementById('auth-msg');
+    const setMsg = (text, ok) => {
+        msg.textContent = text || '';
+        msg.classList.toggle('ok', !!ok);
+    };
+
+    document.querySelectorAll('.auth-tab').forEach(tab => {
+        tab.addEventListener('click', () => {
+            document.querySelectorAll('.auth-tab').forEach(t => t.classList.remove('active'));
+            document.querySelectorAll('.auth-form').forEach(f => f.classList.remove('active'));
+            tab.classList.add('active');
+            document.getElementById(tab.dataset.tab === 'login' ? 'login-form' : 'register-form').classList.add('active');
+            setMsg('');
+        });
+    });
+
+    const remembered = getRemember();
+    if (remembered) {
+        document.getElementById('login-user').value = remembered.u || '';
+        document.getElementById('login-pass').value = remembered.p || '';
+        document.getElementById('login-remember').checked = true;
+    }
+
+    document.getElementById('login-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const u = document.getElementById('login-user').value;
+        const p = document.getElementById('login-pass').value;
+        const remember = document.getElementById('login-remember').checked;
+        const res = loginUser(u, p);
+        if (!res.ok) { setMsg(res.msg); return; }
+        setRemember(u.trim(), p, remember);
+        setMsg('Belépés…', true);
+        startGame(res.key, res.user);
+    });
+
+    document.getElementById('register-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const u = document.getElementById('reg-user').value;
+        const p = document.getElementById('reg-pass').value;
+        const p2 = document.getElementById('reg-pass2').value;
+        const remember = document.getElementById('reg-remember').checked;
+        if (p !== p2) { setMsg('A két jelszó nem egyezik.'); return; }
+        const res = registerUser(u, p);
+        if (!res.ok) { setMsg(res.msg); return; }
+        setRemember(u.trim(), p, remember);
+        setMsg('Fiók létrehozva.', true);
+        startGame(res.key, res.user);
+    });
+}
+
+document.addEventListener('DOMContentLoaded', initAuthUI);
+
+function getFlashlightOrigin(player, angle) {
+    return {
+        x: player.x + Math.cos(angle) * 14,
+        y: player.y + Math.sin(angle) * 14 - 6
+    };
+}
+
+function isInVision(tx, ty, ox, oy, aimAngle) {
+    return getVisionStrength(tx, ty, ox, oy, aimAngle) > 0.12;
+}
+
+function isInPeriphVision(tx, ty, ox, oy, aimAngle) {
+    const dist = Phaser.Math.Distance.Between(ox, oy, tx, ty);
+    if (dist > FOW_BEAM_LEN) return false;
+    const diff = Math.abs(Phaser.Math.Angle.Wrap(
+        Phaser.Math.Angle.Between(ox, oy, tx, ty) - aimAngle
+    ));
+    return diff <= FOW_PERIPH_HALF;
+}
+
+function getVisionStrength(tx, ty, ox, oy, aimAngle) {
+    const dist = Phaser.Math.Distance.Between(ox, oy, tx, ty);
+    if (dist > FOW_BEAM_LEN) return 0;
+
+    const toTarget = Phaser.Math.Angle.Between(ox, oy, tx, ty);
+    const diff = Math.abs(Phaser.Math.Angle.Wrap(toTarget - aimAngle));
+    const edgeSoft = 1 - (dist / FOW_BEAM_LEN) * 0.28;
+    const coneLimit = FOW_BEAM_HALF * edgeSoft;
+
+    if (diff > coneLimit * 1.15) return 0;
+
+    const coneFade = 1 - Phaser.Math.Clamp(diff / coneLimit, 0, 1);
+    const distFade = 1 - (dist / FOW_BEAM_LEN) * 0.2;
+    return Phaser.Math.Clamp(coneFade * distFade, 0, 1);
+}
+
+function blockBrowserMouseMenus(canvas) {
+    if (!canvas) return;
+
+    canvas.oncontextmenu = () => false;
+
+    const isRightBtn = (e) => e.button === 2 || e.which === 3;
+    const isRightHeld = (e) => e.buttons === 2 || (e.buttons & 2) === 2;
+
+    const stopRight = (e) => {
+        if (isRightBtn(e)) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            return false;
+        }
+    };
+
+    const stopRightDrag = (e) => {
+        if (isRightHeld(e)) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+        }
+    };
+
+    const onPointerDown = (e) => {
+        if (e.button !== 2) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+    };
+
+    const onPointerUp = (e) => {
+        if (e.button !== 2) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
+    };
+
+    const opts = { capture: true, passive: false };
+    const targets = [window, document, document.body, canvas];
+
+    targets.forEach(t => {
+        ['contextmenu', 'mousedown', 'mouseup', 'pointerdown', 'pointerup', 'auxclick', 'pointercancel'].forEach(ev => {
+            t.addEventListener(ev, stopRight, opts);
+        });
+        ['mousemove', 'pointermove', 'drag', 'dragstart'].forEach(ev => {
+            t.addEventListener(ev, stopRightDrag, opts);
+        });
+    });
+
+    canvas.addEventListener('pointerdown', onPointerDown, opts);
+    canvas.addEventListener('pointerup', onPointerUp, opts);
+    canvas.addEventListener('pointermove', stopRightDrag, opts);
+    document.addEventListener('selectstart', (e) => e.preventDefault(), opts);
+}
+
+function createPixelArt(scene, key, ascii, palette, scale = MODULAR_PX) {
+    const height = ascii.length;
+    const width = ascii[0].length;
     const g = scene.make.graphics({ add: false });
-
-    // Player - diagonal view
-    g.fillStyle(0x000000, 0.35); g.fillEllipse(32, 52, 28, 10);
-    g.fillStyle(0x4a5a3a, 1); g.fillRect(16, 14, 32, 36);
-    g.fillStyle(0x2a3a2a, 1); g.fillCircle(32, 12, 14);
-    g.fillStyle(0xffdbac, 1); g.fillRect(24, 20, 16, 6);
-    g.fillStyle(0x6a7a5a, 1); g.fillRect(20, 30, 24, 4);
-    g.generateTexture('player_diag', 64, 64); g.clear();
-
-    g.fillStyle(0x000000, 0.35); g.fillEllipse(32, 52, 22, 10);
-    g.fillStyle(0x4a5a3a, 1); g.fillRect(22, 14, 20, 36);
-    g.fillStyle(0x2a3a2a, 1); g.fillCircle(32, 12, 13);
-    g.fillStyle(0xffdbac, 1); g.fillRect(34, 20, 8, 6);
-    g.generateTexture('player_side', 64, 64); g.clear();
-
-    g.fillStyle(0x000000, 0.35); g.fillEllipse(32, 52, 28, 10);
-    g.fillStyle(0x4a5a3a, 1); g.fillRect(16, 14, 32, 36);
-    g.fillStyle(0x2a3a2a, 1); g.fillCircle(32, 12, 14);
-    g.generateTexture('player_back', 64, 64); g.clear();
-
-    // Weapon
-    g.fillStyle(0x1a1a1a, 1); g.fillRect(0, 6, 30, 6);
-    g.fillStyle(0x444444, 1); g.fillRect(30, 8, 14, 2);
-    g.fillStyle(0x333333, 1); g.fillRect(-4, 7, 6, 4);
-    g.fillStyle(0x00ff44, 1); g.fillRect(16, 5, 4, 2);
-    g.generateTexture('weapon', 48, 16); g.clear();
-
-    // Mutant dog
-    g.fillStyle(0x3a2a1a, 1); g.fillEllipse(32, 40, 36, 20);
-    g.fillStyle(0x5a3a2a, 1); g.fillCircle(32, 24, 16);
-    g.fillStyle(0xff2200, 1); g.fillCircle(26, 20, 4); g.fillCircle(38, 20, 4);
-    g.fillStyle(0x2a1a0a, 1); g.fillRect(28, 28, 8, 6);
-    g.generateTexture('mutant_dog', 64, 64); g.clear();
-
-    // Bandit
-    g.fillStyle(0x000000, 0.3); g.fillEllipse(32, 52, 26, 10);
-    g.fillStyle(0x5a3a2a, 1); g.fillRect(18, 16, 28, 34);
-    g.fillStyle(0x3a2a1a, 1); g.fillCircle(32, 14, 13);
-    g.fillStyle(0xffdbac, 1); g.fillRect(24, 22, 16, 6);
-    g.fillStyle(0x8b0000, 1); g.fillRect(20, 16, 24, 4);
-    g.generateTexture('bandit', 64, 64); g.clear();
-
-    // Zombie
-    g.fillStyle(0x000000, 0.3); g.fillEllipse(32, 52, 28, 10);
-    g.fillStyle(0x3a4a3a, 1); g.fillRect(16, 16, 32, 34);
-    g.fillStyle(0x2a3a2a, 1); g.fillCircle(32, 14, 14);
-    g.fillStyle(0x88aa88, 1); g.fillRect(24, 22, 16, 6);
-    g.fillStyle(0x00ff00, 1); g.fillRect(26, 20, 3, 3); g.fillRect(36, 20, 3, 3);
-    g.generateTexture('zombie', 64, 64); g.clear();
-
-    // Tree
-    g.fillStyle(0x3a2810, 1); g.fillRect(22, 40, 20, 40);
-    g.fillStyle(0x1a3a12, 1); g.fillCircle(32, 28, 30);
-    g.fillStyle(0x2a5a1a, 1); g.fillCircle(24, 22, 18);
-    g.generateTexture('tree', 64, 80); g.clear();
-
-    // Rock
-    g.fillStyle(0x4a4a4a, 1); g.fillEllipse(24, 28, 22, 16);
-    g.fillStyle(0x6a6a6a, 1); g.fillEllipse(20, 24, 10, 8);
-    g.generateTexture('rock', 48, 48); g.clear();
-
-    // Loot crate
-    g.fillStyle(0x5a4a2a, 1); g.fillRect(4, 12, 40, 28);
-    g.fillStyle(0x7a6a3a, 1); g.fillRect(4, 8, 40, 8);
-    g.lineStyle(2, 0x3a2a1a); g.strokeRect(4, 8, 40, 32);
-    g.generateTexture('crate', 48, 48); g.clear();
-
-    // Dead body loot
-    g.fillStyle(0x4a3a2a, 1); g.fillRect(8, 20, 32, 16);
-    g.fillStyle(0x3a2a1a, 1); g.fillCircle(24, 16, 10);
-    g.generateTexture('corpse', 48, 48); g.clear();
-
-    // Anomaly
-    g.fillStyle(0xff0044, 0.6); g.fillCircle(24, 24, 20);
-    g.fillStyle(0xff4488, 0.4); g.fillCircle(24, 24, 12);
-    g.fillStyle(0xffffff, 0.8); g.fillCircle(24, 24, 4);
-    g.generateTexture('anomaly', 48, 48); g.clear();
-
-    // Extraction zone
-    g.lineStyle(3, 0x00ff44, 0.8);
-    g.strokeCircle(32, 32, 28);
-    g.fillStyle(0x00ff44, 0.15); g.fillCircle(32, 32, 28);
-    g.generateTexture('extract', 64, 64); g.clear();
-
-    // Radiation zone
-    g.fillStyle(0x44ff00, 0.25); g.fillCircle(40, 40, 38);
-    g.fillStyle(0x88ff44, 0.15); g.fillCircle(40, 40, 28);
-    g.lineStyle(2, 0x44ff00, 0.5); g.strokeCircle(40, 40, 38);
-    g.generateTexture('radzone', 80, 80); g.clear();
-
-    // Bullet
-    g.fillStyle(0xffcc00, 1); g.fillRect(0, 1, 16, 3);
-    g.generateTexture('bullet', 16, 4); g.clear();
-
-    // Bolt
-    g.fillStyle(0xaaaaaa, 1); g.fillRect(0, 3, 12, 3);
-    g.fillStyle(0x888888, 1); g.fillCircle(12, 4, 3);
-    g.generateTexture('bolt', 16, 8); g.clear();
-
-    // Bunker floor tile
-    g.fillStyle(0x2a2a2a, 1); g.fillRect(0, 0, 64, 64);
-    g.lineStyle(1, 0x333333); g.strokeRect(0, 0, 64, 64);
-    g.generateTexture('bunker_floor', 64, 64); g.clear();
-
-    // Forest floor
-    g.fillStyle(0x1a2a12, 1); g.fillRect(0, 0, 64, 64);
-    g.fillStyle(0x1e3218, 1); g.fillRect(0, 0, 32, 32);
-    g.fillStyle(0x162210, 1); g.fillRect(32, 32, 32, 32);
-    g.generateTexture('forest_floor', 64, 64); g.clear();
-
+    for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+            const char = ascii[y][x];
+            if (palette[char] !== undefined) {
+                g.fillStyle(palette[char], 1);
+                g.fillRect(x * scale, y * scale, scale, scale);
+            }
+        }
+    }
+    g.generateTexture(key, width * scale, height * scale);
     g.destroy();
 }
 
-// ============================================================
-// TITLE SCENE
-// ============================================================
-class TitleScene extends Phaser.Scene {
-    constructor() { super('TitleScene'); }
+function generateModularTextures(scene) {
+    const pPlayer = { H: 0x2A3225, V: 0xEEAA00, B: 0x1A1A1A, G: 0x4B533E, D: 0x2A2E24, L: 0x62503A, W: 0x444444 };
+    const pEnemy = { ...pPlayer, G: 0x553030, H: 0x302020, V: 0xFF3333, D: 0x201A1A };
+    const pEnv = { R: 0x6a6b6d, r: 0x505153, d: 0x353638 };
 
-    create() {
-        generateTextures(this);
-        this.add.rectangle(GAME_W/2, GAME_H/2, GAME_W, GAME_H, 0x0a0a0a);
-        this.add.text(GAME_W/2, 180, 'ZERO SIEVERT', {
-            fontSize: '64px', fill: '#44ff44', fontFamily: 'Courier New', fontStyle: 'bold'
-        }).setOrigin(0.5);
-        this.add.text(GAME_W/2, 250, 'CLONE', {
-            fontSize: '32px', fill: '#888888', fontFamily: 'Courier New'
-        }).setOrigin(0.5);
-        this.add.text(GAME_W/2, 320, 'Top-down extraction shooter\nInspired by CABO Studio\'s ZERO Sievert', {
-            fontSize: '16px', fill: '#555555', fontFamily: 'Courier New', align: 'center'
-        }).setOrigin(0.5);
+    const artHead = [
+        '....HHHH....', '...HHHHHH...', '..HHHHHHHH..', '..HHHBBBBB..',
+        '..HHHVVVVB..', '..HHHVVVVB..', '...HHBBBBB..', '....BBBBBB..'
+    ];
+    const artTorso = [
+        '....GGGG....', '...GGGGGG...', '..LLDDDDDD..', '.LLLDDDDDDD.',
+        '.LLLDDDDDDD.', '.LLLDDDDDDD.', '..LLDDDDDD..', '..LLDDDDDD..',
+        '...LGGGGGG..', '....GGGG....'
+    ];
+    const artLeg = ['...GGG..', '...GGG..', '...BBB..', '...BBB..', '...BBB..', '..BBBB..'];
+    const artGun = [
+        '....WW..............', '...WWWWWWWWWWWWWW...', '...WWWBBWWWWWB......',
+        '.....BB..BB.........', '.........BB.........'
+    ];
+    const artRock = [
+        '....RRRRR...', '..RRrrrrrR..', '.Rrrrrrrrrd.', '.Rrrrrrrrrdd',
+        '.Rrrrddddddd', '..rdddddddd.', '....dddd....'
+    ];
 
-        const startBtn = this.add.text(GAME_W/2, 440, '[ ENTER BUNKER ]', {
-            fontSize: '28px', fill: '#ffffff', fontFamily: 'Courier New'
-        }).setOrigin(0.5).setInteractive({ useHandCursor: true });
+    createPixelArt(scene, 'head_player', artHead, pPlayer);
+    createPixelArt(scene, 'torso_player', artTorso, pPlayer);
+    createPixelArt(scene, 'head_enemy', artHead, pEnemy);
+    createPixelArt(scene, 'torso_enemy', artTorso, pEnemy);
+    createPixelArt(scene, 'leg', artLeg, pPlayer);
+    createPixelArt(scene, 'gun_player', artGun, pPlayer);
+    createPixelArt(scene, 'rock', artRock, pEnv, 4);
+    generateGrassTextures(scene);
 
-        startBtn.on('pointerover', () => startBtn.setFill('#44ff44'));
-        startBtn.on('pointerout', () => startBtn.setFill('#ffffff'));
-        startBtn.on('pointerdown', () => this.scene.start('BunkerScene'));
+    const g = scene.make.graphics({ add: false });
+    g.fillStyle(0xFFEB3B, 1); g.fillRect(0, 0, 8, 2); g.generateTexture('bullet_player', 8, 2); g.clear();
+    g.fillStyle(0xFF5252, 1); g.fillRect(0, 0, 8, 2); g.generateTexture('bullet_enemy', 8, 2); g.clear();
+    g.fillStyle(0x7a5a3c, 1); g.fillRect(0, 0, MAP_W, MAP_H);
+    g.fillStyle(0x6b4e34, 1);
+    for (let y = 0; y < MAP_H; y += 64) {
+        for (let x = 0; x < MAP_W; x += 64) {
+            if ((x + y) % 128 === 0) g.fillRect(x, y, 64, 64);
+        }
+    }
+    g.fillStyle(0x5a4330, 1); g.fillRect(850, 0, 300, MAP_H);
+    g.generateTexture('map_bg', MAP_W, MAP_H);
+    g.destroy();
+}
 
-        this.add.text(GAME_W/2, GAME_H - 60, 'WASD - mozgás | Egér - célzás/lövés | G - szegecs | E - interakció | TAB - inventory | R - újratöltés', {
-            fontSize: '12px', fill: '#444444', fontFamily: 'Courier New', align: 'center', wordWrap: { width: 900 }
-        }).setOrigin(0.5);
+function generateTreeFallback(scene) {
+    const w = 64;
+    const h = 76;
+    const g = scene.make.graphics({ add: false });
+    g.fillStyle(0x3a2818, 1);
+    g.fillRect(26, 60, 12, 12);
+    g.fillStyle(0x4a3520, 1);
+    g.fillRect(28, 56, 8, 16);
+    const blobs = [
+        [32, 50, 24, 0x2d5a22], [32, 42, 20, 0x3d7a32], [32, 34, 16, 0x4d9442],
+        [32, 26, 12, 0x6aad5a], [24, 40, 10, 0x3d7a32], [40, 40, 10, 0x3d7a32]
+    ];
+    blobs.forEach(([cx, cy, r, col]) => {
+        g.fillStyle(col, 1);
+        for (let dy = -r; dy <= r; dy++) {
+            for (let dx = -r; dx <= r; dx++) {
+                if (dx * dx + dy * dy <= r * r + r * 0.5) g.fillRect(cx + dx, cy + dy, 1, 1);
+            }
+        }
+    });
+    g.generateTexture('tree_clean', w, h);
+    g.destroy();
+}
 
-        this.input.keyboard.on('keydown-ENTER', () => this.scene.start('BunkerScene'));
-        this.input.keyboard.on('keydown-SPACE', () => this.scene.start('BunkerScene'));
+function stripTreeBackgroundPixels(d, w, h) {
+    const i00 = 0;
+    const bgR = d[i00];
+    const bgG = d[i00 + 1];
+    const bgB = d[i00 + 2];
+    const tol = 54;
+    const visited = new Uint8Array(w * h);
+    const queue = new Int32Array(w * h);
+    let qs = 0;
+    let qe = 0;
+
+    const matchesBg = (i) => {
+        if (d[i + 3] < 8) return false;
+        return Math.abs(d[i] - bgR) + Math.abs(d[i + 1] - bgG) + Math.abs(d[i + 2] - bgB) <= tol;
+    };
+
+    const enqueue = (x, y) => {
+        if (x < 0 || y < 0 || x >= w || y >= h) return;
+        const vi = y * w + x;
+        if (visited[vi]) return;
+        const pi = vi * 4;
+        if (!matchesBg(pi)) return;
+        visited[vi] = 1;
+        queue[qe++] = vi;
+    };
+
+    for (let x = 0; x < w; x++) { enqueue(x, 0); enqueue(x, h - 1); }
+    for (let y = 0; y < h; y++) { enqueue(0, y); enqueue(w - 1, y); }
+
+    while (qs < qe) {
+        const vi = queue[qs++];
+        const x = vi % w;
+        const y = (vi / w) | 0;
+        d[vi * 4 + 3] = 0;
+        enqueue(x + 1, y);
+        enqueue(x - 1, y);
+        enqueue(x, y + 1);
+        enqueue(x, y - 1);
+    }
+
+    for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+            const i = (y * w + x) * 4;
+            if (d[i + 3] < 8) continue;
+            const r = d[i];
+            const g = d[i + 1];
+            const b = d[i + 2];
+            const sat = Math.max(r, g, b) - Math.min(r, g, b);
+            const lum = (r + g + b) / 3;
+            const foliage = g > r + 14 && g > b + 10 && sat >= 22;
+            const trunk = r > 48 && r > g + 4 && r > b + 4 && sat >= 10;
+            if (foliage || trunk) continue;
+            if (sat < 50 || (y > h * 0.62 && lum < 180)) d[i + 3] = 0;
+        }
     }
 }
 
-// ============================================================
-// BUNKER SCENE (Hub)
-// ============================================================
-class BunkerScene extends Phaser.Scene {
-    constructor() { super('BunkerScene'); }
+function processTreeTexture(scene) {
+    const key = 'tree_clean';
+    if (!scene.textures.exists(key)) return;
+
+    const src = scene.textures.get(key).getSourceImage();
+    if (!src || !src.width) return;
+
+    const w = src.width;
+    const h = src.height;
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(src, 0, 0);
+    const img = ctx.getImageData(0, 0, w, h);
+    stripTreeBackgroundPixels(img.data, w, h);
+    ctx.putImageData(img, 0, 0);
+    if (scene.textures.exists(key)) scene.textures.remove(key);
+    scene.textures.addCanvas(key, canvas);
+    scene.textures.get(key).setFilter(Phaser.Textures.FilterMode.NEAREST);
+}
+
+function ensureTreeTexture(scene) {
+    if (!scene.textures.exists('tree_clean')) {
+        generateTreeFallback(scene);
+        return false;
+    }
+    processTreeTexture(scene);
+    return true;
+}
+
+function generateGrassTextures(scene) {
+    const greens = [0x4a7c3a, 0x3a6b2e, 0x5d9448, 0x2f5a24];
+    const variants = [
+        (g, c) => { g.fillStyle(c, 1); g.fillRect(1, 1, 1, 2); },
+        (g, c) => { g.fillStyle(c, 1); g.fillRect(0, 2, 1, 2); g.fillRect(2, 1, 1, 2); },
+        (g, c) => { g.fillStyle(c, 1); g.fillRect(1, 0, 1, 3); g.fillRect(0, 2, 1, 2); g.fillRect(2, 2, 1, 1); },
+        (g, c) => { g.fillStyle(c, 1); g.fillRect(0, 1, 1, 2); g.fillRect(2, 0, 1, 3); g.fillRect(1, 2, 1, 1); }
+    ];
+
+    variants.forEach((draw, i) => {
+        const g = scene.make.graphics({ add: false });
+        draw(g, greens[i]);
+        g.generateTexture(`grass_${i}`, 4, 4);
+        g.destroy();
+    });
+}
+
+function generateBaseTextures(scene) {
+    if (scene.textures.exists('base_ground')) return;
+
+    const g = scene.make.graphics({ add: false });
+    g.fillStyle(0x5a5348, 1);
+    g.fillRect(0, 0, BASE_W, BASE_H);
+    g.fillStyle(0x4e4840, 1);
+    for (let y = 0; y < BASE_H; y += 48) {
+        for (let x = 0; x < BASE_W; x += 48) {
+            if ((x + y) % 96 === 0) g.fillRect(x, y, 48, 48);
+        }
+    }
+    g.fillStyle(0x3d3830, 1);
+    g.fillRect(0, 0, BASE_W, 18);
+    g.fillRect(0, BASE_H - 18, BASE_W, 18);
+    g.fillRect(0, 0, 18, BASE_H);
+    g.fillRect(BASE_W - 18, 0, 18, BASE_H);
+    g.generateTexture('base_ground', BASE_W, BASE_H);
+    g.clear();
+
+    // Barakk / sátor fal
+    const bw = 64, bh = 64;
+    g.fillStyle(0x4a5540, 1);
+    g.fillRect(0, 0, bw, bh);
+    g.fillStyle(0x3a4432, 1);
+    g.fillRect(0, 0, bw, 6);
+    g.fillRect(0, bh - 6, bw, 6);
+    g.fillStyle(0x2a3024, 1);
+    g.fillRect(0, 0, 4, bh);
+    g.fillRect(bw - 4, 0, 4, bh);
+    g.fillStyle(0x5a6648, 1);
+    g.fillRect(10, 14, 18, 22);
+    g.fillStyle(0x1a1a14, 1);
+    g.fillRect(12, 16, 14, 18);
+    g.fillStyle(0x6b5a3a, 1);
+    g.fillRect(36, 28, 16, 30);
+    g.generateTexture('barracks_tile', bw, bh);
+    g.clear();
+
+    // Sátor / tető jelleg
+    g.fillStyle(0x556048, 1);
+    g.fillRect(0, 0, bw, bh);
+    g.fillStyle(0x3e4634, 1);
+    for (let i = 0; i < bw; i += 8) g.fillRect(i, 0, 4, bh);
+    g.fillStyle(0x2c3226, 1);
+    g.fillRect(0, bh - 8, bw, 8);
+    g.generateTexture('tent_tile', bw, bh);
+    g.clear();
+
+    // Konténer
+    g.fillStyle(0x3a4a55, 1);
+    g.fillRect(0, 0, bw, bh);
+    g.fillStyle(0x2a3840, 1);
+    g.fillRect(0, 0, bw, 5);
+    g.fillRect(0, bh - 5, bw, 5);
+    g.fillStyle(0x6a7a88, 1);
+    g.fillRect(8, 18, 48, 8);
+    g.fillStyle(0x1e282e, 1);
+    g.fillRect(20, 32, 24, 22);
+    g.generateTexture('container_tile', bw, bh);
+    g.destroy();
+}
+
+function placeBaseBuilding(scene, group, rect, tileKey) {
+    const cx = rect.x + rect.w / 2;
+    const cy = rect.y + rect.h / 2;
+    const spr = scene.add.tileSprite(cx, cy, rect.w, rect.h, tileKey);
+    spr.setDepth(rect.y + rect.h);
+    const body = scene.add.rectangle(cx, cy, rect.w, rect.h, 0x000000, 0);
+    scene.physics.add.existing(body, true);
+    group.add(body);
+    return spr;
+}
+
+class BaseScene extends Phaser.Scene {
+    constructor() { super('BaseScene'); }
 
     create() {
-        this.add.tileSprite(GAME_W/2, GAME_H/2, GAME_W, GAME_H, 'bunker_floor');
+        generateModularTextures(this);
+        generateBaseTextures(this);
 
-        this.add.text(GAME_W/2, 40, '═══ ZERO BUNKER ═══', {
-            fontSize: '28px', fill: '#44ff44', fontFamily: 'Courier New'
-        }).setOrigin(0.5);
+        this.raidStarting = false;
+        this.inRaidZone = false;
 
-        // Stats panel
-        const stats = [
-            `HP: ${PlayerState.hp}/${PlayerState.maxHp}`,
-            `Szint: ${PlayerState.level}  |  XP: ${PlayerState.xp}`,
-            `Rubel: ${PlayerState.rubles}₽`,
-            `Raidok: ${PlayerState.raids}  |  Kivonások: ${PlayerState.extractions}`,
-            `Ölések: ${PlayerState.kills}`,
-            `Lőszer: ${PlayerState.ammo}/${PlayerState.maxAmmo}`,
-            `Szegecs: ${PlayerState.bolts}`
-        ];
-        stats.forEach((s, i) => {
-            this.add.text(60, 100 + i * 28, s, {
-                fontSize: '18px', fill: '#cccccc', fontFamily: 'Courier New'
-            });
+        this.physics.world.setBounds(0, 0, BASE_W, BASE_H);
+        this.add.image(BASE_W / 2, BASE_H / 2, 'base_ground').setDepth(0);
+
+        // Raid zóna (sárga L)
+        this.raidZoneGfx = this.add.graphics().setDepth(1);
+        this.raidZoneGfx.fillStyle(0xd4b84a, 0.45);
+        RAID_ZONE.forEach(z => this.raidZoneGfx.fillRect(z.x, z.y, z.w, z.h));
+        this.raidZoneGfx.lineStyle(2, 0xc9a227, 0.8);
+        RAID_ZONE.forEach(z => this.raidZoneGfx.strokeRect(z.x, z.y, z.w, z.h));
+
+        this.add.text(90, 590, 'RAID INDÍTÁS', {
+            fontSize: '14px', fill: '#3a3010', fontFamily: 'Courier New', fontStyle: 'bold'
+        }).setDepth(2).setAlpha(0.75);
+
+        this.obstacles = this.physics.add.staticGroup();
+        const tiles = ['barracks_tile', 'tent_tile', 'barracks_tile', 'tent_tile', 'barracks_tile', 'container_tile', 'barracks_tile', 'tent_tile'];
+        BASE_BUILDINGS.forEach((b, i) => placeBaseBuilding(this, this.obstacles, b, tiles[i % tiles.length]));
+
+        // Kerítés colliderek a peremen
+        const wallT = 18;
+        [
+            { x: BASE_W / 2, y: wallT / 2, w: BASE_W, h: wallT },
+            { x: BASE_W / 2, y: BASE_H - wallT / 2, w: BASE_W, h: wallT },
+            { x: wallT / 2, y: BASE_H / 2, w: wallT, h: BASE_H },
+            { x: BASE_W - wallT / 2, y: BASE_H / 2, w: wallT, h: BASE_H }
+        ].forEach(w => {
+            const wall = this.add.rectangle(w.x, w.y, w.w, w.h, 0x000000, 0);
+            this.physics.add.existing(wall, true);
+            this.obstacles.add(wall);
         });
 
-        // Stash
-        this.add.text(60, 340, '── Raktár ──', { fontSize: '20px', fill: '#ffaa00', fontFamily: 'Courier New' });
-        PlayerState.stash.forEach((item, i) => {
-            this.add.text(60, 370 + i * 24, `[${item.icon}] ${item.name} x${item.qty}`, {
-                fontSize: '16px', fill: '#aaaaaa', fontFamily: 'Courier New'
-            });
+        this.player = this.physics.add.sprite(BASE_SPAWN.x, BASE_SPAWN.y, 'torso_player').setDepth(2);
+        this.player.setCollideWorldBounds(true);
+        this.player.body.setSize(20, 20);
+
+        this.legBack = this.add.sprite(0, 0, 'leg').setOrigin(0.5, 0).setDepth(1);
+        this.legFront = this.add.sprite(0, 0, 'leg').setOrigin(0.5, 0).setDepth(3);
+        this.head = this.add.sprite(0, 0, 'head_player').setOrigin(0.5, 0.8).setDepth(4);
+        this.gun = this.add.sprite(0, 0, 'gun_player').setOrigin(0.3, 0.5).setDepth(5);
+
+        this.speed = 180;
+        this.keys = this.input.keyboard.addKeys('W,A,S,D,E');
+        this.cameras.main.setBounds(0, 0, BASE_W, BASE_H);
+        this.cameras.main.startFollow(this.player, true, 0.12, 0.12);
+
+        this.physics.add.collider(this.player, this.obstacles);
+
+        this.input.mouse.disableContextMenu();
+        blockBrowserMouseMenus(this.game.canvas);
+
+        const uname = (window.currentUser && window.currentUser.name) || 'Player';
+        this.add.text(20, 20, 'BETOPPANÓ — Főbázis', {
+            fontSize: '18px', fill: '#d8d8d8', fontFamily: 'Courier New', fontStyle: 'bold',
+            backgroundColor: '#000000aa', padding: 6
+        }).setScrollFactor(0).setDepth(10001);
+
+        this.add.text(20, 52, uname, {
+            fontSize: '12px', fill: '#aaaaaa', fontFamily: 'Courier New', backgroundColor: '#00000088', padding: 3
+        }).setScrollFactor(0).setDepth(10001);
+
+        this.hintText = this.add.text(GAME_W / 2, GAME_H - 36, 'WASD – mozgás  |  Sárga zóna: E – Raid indítása', {
+            fontSize: '13px', fill: '#c8c8c8', fontFamily: 'Courier New',
+            backgroundColor: '#00000099', padding: 6
+        }).setOrigin(0.5).setScrollFactor(0).setDepth(10001);
+
+        this.raidPrompt = this.add.text(GAME_W / 2, GAME_H - 70, '', {
+            fontSize: '16px', fill: '#ffe066', fontFamily: 'Courier New', fontStyle: 'bold',
+            backgroundColor: '#000000cc', padding: 8
+        }).setOrigin(0.5).setScrollFactor(0).setDepth(10001).setVisible(false);
+    }
+
+    isInRaidZone(x, y) {
+        return RAID_ZONE.some(z => x >= z.x && x <= z.x + z.w && y >= z.y && y <= z.y + z.h);
+    }
+
+    startRaid() {
+        if (this.raidStarting) return;
+        this.raidStarting = true;
+        this.raidPrompt.setText('Raid indul…').setVisible(true);
+        this.cameras.main.fadeOut(500, 0, 0, 0);
+        this.cameras.main.once('camerafadeoutcomplete', () => {
+            this.scene.start('MainScene');
         });
+    }
 
-        // Traders
-        this.add.text(400, 100, '── Kereskedők ──', { fontSize: '20px', fill: '#ffaa00', fontFamily: 'Courier New' });
-        const traders = [
-            { name: 'Szidorovich', desc: 'Fegyverek és lőszer', color: '#cc8844' },
-            { name: 'Professzor', desc: 'Artefaktumok, kutatás', color: '#4488cc' },
-            { name: 'Orvos', desc: 'Gyógyítás, elsősegély', color: '#44cc44' }
-        ];
-        traders.forEach((t, i) => {
-            const y = 140 + i * 80;
-            this.add.rectangle(550, y + 20, 300, 60, 0x1a1a1a, 0.8).setStrokeStyle(1, 0x333333);
-            this.add.text(420, y, t.name, { fontSize: '18px', fill: t.color, fontFamily: 'Courier New' });
-            this.add.text(420, y + 24, t.desc, { fontSize: '14px', fill: '#666666', fontFamily: 'Courier New' });
-        });
+    update(time) {
+        this.player.setVelocity(0);
+        if (this.keys.W.isDown) this.player.setVelocityY(-this.speed);
+        else if (this.keys.S.isDown) this.player.setVelocityY(this.speed);
+        if (this.keys.A.isDown) this.player.setVelocityX(-this.speed);
+        else if (this.keys.D.isDown) this.player.setVelocityX(this.speed);
+        if (this.player.body.velocity.length() > 0) {
+            this.player.body.velocity.normalize().scale(this.speed);
+        }
 
-        // Heal button
-        const healBtn = this.add.text(420, 380, '[ Gyógyítás - 30₽ ]', {
-            fontSize: '18px', fill: '#44ff44', fontFamily: 'Courier New'
-        }).setInteractive({ useHandCursor: true });
-        healBtn.on('pointerover', () => healBtn.setFill('#ffffff'));
-        healBtn.on('pointerout', () => healBtn.setFill('#44ff44'));
-        healBtn.on('pointerdown', () => {
-            if (PlayerState.rubles >= 30 && PlayerState.hp < PlayerState.maxHp) {
-                PlayerState.rubles -= 30;
-                PlayerState.hp = PlayerState.maxHp;
-                PlayerState.radiation = Math.max(0, PlayerState.radiation - 20);
-                this.scene.restart();
-            }
-        });
+        const worldX = this.input.activePointer.worldX;
+        const worldY = this.input.activePointer.worldY;
+        const moving = this.player.body.velocity.length() > 10;
 
-        // Buy ammo
-        const ammoBtn = this.add.text(420, 420, '[ Lőszer vásárlás - 20₽ (+15) ]', {
-            fontSize: '18px', fill: '#ffaa00', fontFamily: 'Courier New'
-        }).setInteractive({ useHandCursor: true });
-        ammoBtn.on('pointerover', () => ammoBtn.setFill('#ffffff'));
-        ammoBtn.on('pointerout', () => ammoBtn.setFill('#ffaa00'));
-        ammoBtn.on('pointerdown', () => {
-            if (PlayerState.rubles >= 20) {
-                PlayerState.rubles -= 20;
-                PlayerState.ammo = Math.min(PlayerState.maxAmmo, PlayerState.ammo + 15);
-                this.scene.restart();
-            }
-        });
+        this.updateBaseParts(this.player.x, this.player.y, worldX, worldY, moving, time);
 
-        // Raid selection
-        this.add.text(GAME_W/2, 480, '── ZÓNA KIVÁLASZTÁSA ──', {
-            fontSize: '22px', fill: '#ff4444', fontFamily: 'Courier New'
-        }).setOrigin(0.5);
+        this.inRaidZone = this.isInRaidZone(this.player.x, this.player.y);
+        if (this.inRaidZone && !this.raidStarting) {
+            this.raidPrompt.setText('[ E ] – Raid indítása').setVisible(true);
+            if (Phaser.Input.Keyboard.JustDown(this.keys.E)) this.startRaid();
+        } else if (!this.raidStarting) {
+            this.raidPrompt.setVisible(false);
+        }
+    }
 
-        const zones = [
-            { name: 'ERDŐ', desc: 'Kezdő zóna - mutánsok, banditák', diff: '★☆☆', color: '#44aa44' },
-            { name: 'IPARI TERÜLET', desc: 'Erős ellenségek, magas sugárzás', diff: '★★★', color: '#aa4444', locked: true }
-        ];
+    updateBaseParts(px, py, worldX, worldY, moving, time) {
+        this.head.setPosition(px, py - 8);
+        this.gun.setPosition(px, py + 6);
+        this.legBack.setPosition(px - 4, py + 12);
+        this.legFront.setPosition(px + 4, py + 12);
 
-        zones.forEach((z, i) => {
-            const x = 300 + i * 400;
-            const btn = this.add.text(x, 540, `[ ${z.name} ]`, {
-                fontSize: '24px', fill: z.locked ? '#444444' : z.color, fontFamily: 'Courier New'
-            }).setOrigin(0.5);
+        const flipped = worldX < px;
+        this.player.setFlipX(flipped);
+        this.head.setFlipX(flipped);
+        this.gun.setFlipY(flipped);
+        this.gun.rotation = Phaser.Math.Angle.Between(px, py, worldX, worldY);
 
-            this.add.text(x, 575, z.desc, { fontSize: '13px', fill: '#666666', fontFamily: 'Courier New' }).setOrigin(0.5);
-            this.add.text(x, 595, `Nehézség: ${z.diff}`, { fontSize: '14px', fill: '#888888', fontFamily: 'Courier New' }).setOrigin(0.5);
+        if (moving) {
+            const anim = time * 0.015;
+            this.legFront.rotation = Math.sin(anim) * 0.8;
+            this.legBack.rotation = Math.sin(anim + Math.PI) * 0.8;
+        } else {
+            this.legFront.rotation *= 0.8;
+            this.legBack.rotation *= 0.8;
+        }
 
-            if (!z.locked) {
-                btn.setInteractive({ useHandCursor: true });
-                btn.on('pointerover', () => btn.setFill('#ffffff'));
-                btn.on('pointerout', () => btn.setFill(z.color));
-                btn.on('pointerdown', () => {
-                    PlayerState.hunger = 100;
-                    PlayerState.thirst = 100;
-                    PlayerState.inventory = [];
-                    this.scene.start('RaidScene', { zone: z.name });
-                });
-            }
-        });
-
-        this.add.text(GAME_W/2, GAME_H - 30, 'Kattints a zónára a raid indításához', {
-            fontSize: '14px', fill: '#555555', fontFamily: 'Courier New'
-        }).setOrigin(0.5);
+        const d = py + 12;
+        this.player.setDepth(d);
+        this.legBack.setDepth(d + 0.01);
+        this.legFront.setDepth(d + 0.02);
+        this.head.setDepth(d + 0.03);
+        this.gun.setDepth(d + 0.04);
     }
 }
 
-// ============================================================
-// RAID SCENE (Main Gameplay)
-// ============================================================
-class RaidScene extends Phaser.Scene {
-    constructor() { super('RaidScene'); }
+class MainScene extends Phaser.Scene {
+    constructor() { super('MainScene'); }
 
-    init(data) {
-        this.zoneName = data.zone || 'ERDŐ';
-        this.raidLoot = [];
-        this.extractTimer = 0;
-        this.extracting = false;
-        this.nearExtract = false;
+    preload() {
+        this.treeLoadFailed = false;
+        this.treeFallbackQueued = false;
+        this.load.image('tree_clean', TREE_IMG_LOCAL);
+        this.load.on('loaderror', (file) => {
+            if (file.key !== 'tree_clean') return;
+            if (!this.treeFallbackQueued) {
+                this.treeFallbackQueued = true;
+                this.load.image('tree_clean', TREE_IMG_URL);
+                this.load.start();
+            } else {
+                this.treeLoadFailed = true;
+            }
+        });
+    }
+
+    create() {
+        if (!this.textures.exists('torso_player')) generateModularTextures(this);
+        if (this.treeLoadFailed || !this.textures.exists('tree_clean')) {
+            generateTreeFallback(this);
+        } else {
+            processTreeTexture(this);
+        }
+
+        this.cameras.main.fadeIn(400, 0, 0, 0);
+
+        this.isGameOver = false;
+        this.lastAimAngle = 0;
+        this.deathAngle = 0;
+        this.playerCorpse = null;
+        this.playerHp = 100;
         this.lastFired = 0;
-        this.reloading = false;
-        this.showInventory = false;
-        this.dead = false;
-    }
 
-    create() {
-        PlayerState.raids++;
         this.physics.world.setBounds(0, 0, MAP_W, MAP_H);
+        this.add.image(MAP_W / 2, MAP_H / 2, 'map_bg').setDepth(0);
 
-        // Floor
-        this.add.tileSprite(MAP_W/2, MAP_H/2, MAP_W, MAP_H, 'forest_floor');
-
-        // Groups
         this.obstacles = this.physics.add.staticGroup();
         this.enemies = this.physics.add.group();
-        this.bullets = this.physics.add.group({ defaultKey: 'bullet', maxSize: 50 });
-        this.bolts = this.physics.add.group({ defaultKey: 'bolt', maxSize: 10 });
-        this.lootContainers = this.physics.add.staticGroup();
-        this.anomalies = this.physics.add.staticGroup();
-        this.radZones = this.physics.add.staticGroup();
+        this.playerBullets = this.physics.add.group();
+        this.enemyBullets = this.physics.add.group();
 
-        // Procedural generation
-        this.generateMap();
+        this.spawnMap();
 
-        // Player container
-        this.player = this.add.container(200, 200);
-        this.physics.world.enable(this.player);
-        this.player.body.setCollideWorldBounds(true);
-        this.player.body.setSize(36, 36);
+        this.player = this.physics.add.sprite(200, 200, 'torso_player').setDepth(2);
+        this.player.setCollideWorldBounds(true);
+        this.player.body.setSize(20, 20);
+        this.player.dead = false;
+        this.player.deathAnimating = false;
 
-        this.playerBody = this.add.sprite(0, 0, 'player_diag');
-        this.playerWeapon = this.add.sprite(0, 5, 'weapon').setOrigin(0.1, 0.5);
-        this.player.add([this.playerBody, this.playerWeapon]);
+        this.legBack = this.add.sprite(0, 0, 'leg').setOrigin(0.5, 0).setDepth(1);
+        this.legFront = this.add.sprite(0, 0, 'leg').setOrigin(0.5, 0).setDepth(3);
+        this.head = this.add.sprite(0, 0, 'head_player').setOrigin(0.5, 0.8).setDepth(4);
+        this.gun = this.add.sprite(0, 0, 'gun_player').setOrigin(0.3, 0.5).setDepth(5);
+        this.playerParts = [this.player, this.head, this.gun, this.legFront, this.legBack];
 
-        // Extraction point (random)
-        const exX = Phaser.Math.Between(MAP_W - 600, MAP_W - 200);
-        const exY = Phaser.Math.Between(200, MAP_H - 200);
-        this.extractPoint = this.add.sprite(exX, exY, 'extract').setDepth(1);
-        this.physics.world.enable(this.extractPoint);
-        this.extractPoint.body.setCircle(28);
-
-        // Vision overlay
-        this.darkOverlay = this.add.graphics().setDepth(50).setScrollFactor(0);
-        this.laserLine = this.add.graphics().setDepth(5);
-
-        // Collisions
-        this.physics.add.collider(this.player, this.obstacles);
-        this.physics.add.collider(this.enemies, this.obstacles);
-        this.physics.add.overlap(this.bullets, this.enemies, this.hitEnemy, null, this);
-        this.physics.add.overlap(this.bullets, this.obstacles, (b) => b.destroy(), null, this);
-        this.physics.add.overlap(this.player, this.enemies, this.playerHit, null, this);
-        this.physics.add.overlap(this.player, this.anomalies, this.anomalyHit, null, this);
-        this.physics.add.overlap(this.player, this.lootContainers, null, this.tryLoot, this);
-        this.physics.add.overlap(this.player, this.extractPoint, this.nearExtraction, null, this);
-
-        // Camera
+        this.speed = 180;
+        this.keys = this.input.keyboard.addKeys('W,A,S,D');
         this.cameras.main.setBounds(0, 0, MAP_W, MAP_H);
         this.cameras.main.startFollow(this.player, true, 0.1, 0.1);
 
-        // UI
-        this.createUI();
+        this.darkOverlay = this.add.graphics().setDepth(10000).setScrollFactor(0);
 
-        // Controls
-        this.cursors = this.input.keyboard.createCursorKeys();
-        this.wasd = this.input.keyboard.addKeys({
-            up: 'W', down: 'S', left: 'A', right: 'D'
+        this.physics.add.collider(this.player, this.obstacles);
+        this.physics.add.collider(this.enemies, this.obstacles);
+        this.physics.add.collider(this.playerBullets, this.obstacles, (b) => b.destroy());
+        this.physics.add.collider(this.enemyBullets, this.obstacles, (b) => b.destroy());
+        this.physics.add.overlap(this.playerBullets, this.enemies, this.hitEnemy, null, this);
+        this.physics.add.overlap(this.enemyBullets, this.player, this.hitPlayer, null, this);
+
+        this.input.mouse.disableContextMenu();
+        blockBrowserMouseMenus(this.game.canvas);
+
+        this.input.on('pointerdown', (pointer) => {
+            if (pointer.leftButtonDown()) this.shoot();
         });
-        this.input.keyboard.on('keydown-G', () => this.throwBolt());
-        this.input.keyboard.on('keydown-E', () => this.tryLootManual());
-        this.input.keyboard.on('keydown-R', () => this.reload());
-        this.input.keyboard.on('keydown-TAB', (e) => { e.preventDefault(); this.toggleInventory(); });
 
-        // Zone entry text
-        this.zoneText = this.add.text(GAME_W/2, GAME_H/2 - 50, `Belépés: ${this.zoneName}`, {
-            fontSize: '32px', fill: '#44ff44', fontFamily: 'Courier New', stroke: '#000', strokeThickness: 4
-        }).setOrigin(0.5).setScrollFactor(0).setDepth(100);
-        this.tweens.add({ targets: this.zoneText, alpha: 0, delay: 2000, duration: 1000,
-            onComplete: () => this.zoneText.destroy() });
+        this.hpText = this.add.text(20, 20, 'HP: 100', {
+            fontSize: '24px', fill: '#0f0', fontStyle: 'bold', backgroundColor: '#000', padding: 5
+        }).setScrollFactor(0).setDepth(10001);
 
-        // Survival tick
-        this.time.addEvent({ delay: 3000, callback: this.survivalTick, callbackScope: this, loop: true });
-
-        this.lastPlayerHit = 0;
+        const uname = (window.currentUser && window.currentUser.name) || 'Player';
+        this.userText = this.add.text(20, 54, uname, {
+            fontSize: '12px', fill: '#aaaaaa', fontFamily: 'Courier New', backgroundColor: '#00000088', padding: 3
+        }).setScrollFactor(0).setDepth(10001);
     }
 
-    generateMap() {
-        // Trees
-        for (let i = 0; i < 55; i++) {
-            const tx = Phaser.Math.Between(80, MAP_W - 80);
-            const ty = Phaser.Math.Between(80, MAP_H - 80);
-            if (Phaser.Math.Distance.Between(tx, ty, 200, 200) > 250) {
-                const tree = this.obstacles.create(tx, ty, 'tree').setOrigin(0.5, 0.85);
-                tree.refreshBody();
-                tree.body.setSize(24, 24).setOffset(20, 52);
-            }
+    spawnMap() {
+        ensureTreeTexture(this);
+
+        let treesPlaced = 0;
+        let treeAttempts = 0;
+        while (treesPlaced < 35 && treeAttempts < 500) {
+            treeAttempts++;
+            const tx = Phaser.Math.Between(100, MAP_W - 100);
+            const ty = Phaser.Math.Between(100, MAP_H - 100);
+            if (tx > 800 && tx < 1200) continue;
+
+            const tree = this.obstacles.create(tx, ty, 'tree_clean');
+            tree.setOrigin(0.5, 1);
+            tree.setScale(0.85);
+            tree.sortY = ty;
+            tree.setDepth(ty);
+            tree.refreshBody();
+            // Hitbox a törzsnél (feljebb a gyökér/alsó élhez képest)
+            const bw = Math.max(12, tree.width * 0.14);
+            const bh = 14;
+            const trunkLift = Math.max(36, tree.height * 0.28);
+            tree.body.setSize(bw, bh);
+            tree.body.setOffset((tree.width - bw) / 2, tree.height - bh - trunkLift);
+            treesPlaced++;
         }
 
-        // Rocks
-        for (let i = 0; i < 20; i++) {
-            const rx = Phaser.Math.Between(80, MAP_W - 80);
-            const ry = Phaser.Math.Between(80, MAP_H - 80);
+        for (let i = 0; i < 15; i++) {
+            const rx = Phaser.Math.Between(100, MAP_W - 100);
+            const ry = Phaser.Math.Between(100, MAP_H - 100);
+            if (rx > 800 && rx < 1200) continue;
             const rock = this.obstacles.create(rx, ry, 'rock');
+            rock.setOrigin(0.5, 1);
+            rock.sortY = ry;
+            rock.setDepth(ry);
             rock.refreshBody();
-            rock.body.setSize(30, 20).setOffset(9, 14);
+            rock.body.setSize(40, 20).setOffset(4, rock.height - 22);
         }
 
-        // Enemies
-        const enemyTypes = ['mutant_dog', 'zombie', 'bandit'];
-        for (let i = 0; i < 18; i++) {
-            const ex = Phaser.Math.Between(300, MAP_W - 100);
-            const ey = Phaser.Math.Between(100, MAP_H - 100);
-            if (Phaser.Math.Distance.Between(ex, ey, 200, 200) > 350) {
-                const type = Phaser.Utils.Array.GetRandom(enemyTypes);
-                this.spawnEnemy(ex, ey, type);
-            }
+        for (let i = 0; i < 3; i++) {
+            const ex = Phaser.Math.Between(1300, MAP_W - 100);
+            const ey = Phaser.Math.Between(500, 1500);
+            this.spawnEnemy(ex, ey);
         }
 
-        // Loot crates
-        for (let i = 0; i < 12; i++) {
-            const lx = Phaser.Math.Between(150, MAP_W - 150);
-            const ly = Phaser.Math.Between(150, MAP_H - 150);
-            const crate = this.lootContainers.create(lx, ly, 'crate');
-            crate.refreshBody();
-            crate.lootType = 'crate';
-            crate.looted = false;
-            crate.setData('loot', this.rollLoot(2));
-        }
+        this.spawnGrassTufts();
+    }
 
-        // Corpses
-        for (let i = 0; i < 6; i++) {
-            const cx = Phaser.Math.Between(200, MAP_W - 200);
-            const cy = Phaser.Math.Between(200, MAP_H - 200);
-            const corpse = this.lootContainers.create(cx, cy, 'corpse');
-            corpse.refreshBody();
-            corpse.lootType = 'corpse';
-            corpse.looted = false;
-            corpse.setData('loot', this.rollLoot(1));
-        }
+    spawnGrassTufts() {
+        this.grass = this.add.group();
+        const keys = ['grass_0', 'grass_1', 'grass_2', 'grass_3'];
+        let placed = 0;
+        let attempts = 0;
 
-        // Anomalies
-        for (let i = 0; i < 8; i++) {
-            const ax = Phaser.Math.Between(200, MAP_W - 200);
-            const ay = Phaser.Math.Between(200, MAP_H - 200);
-            const anomaly = this.anomalies.create(ax, ay, 'anomaly');
-            anomaly.refreshBody();
-            anomaly.body.setCircle(18);
-            anomaly.setData('active', true);
-            this.tweens.add({ targets: anomaly, scaleX: 1.2, scaleY: 1.2, duration: 800, yoyo: true, repeat: -1 });
-        }
+        while (placed < 320 && attempts < 4000) {
+            attempts++;
+            const x = Phaser.Math.Between(30, MAP_W - 30);
+            const y = Phaser.Math.Between(30, MAP_H - 30);
 
-        // Radiation zones
-        for (let i = 0; i < 4; i++) {
-            const rx = Phaser.Math.Between(400, MAP_W - 400);
-            const ry = Phaser.Math.Between(400, MAP_H - 400);
-            const rad = this.radZones.create(rx, ry, 'radzone');
-            rad.refreshBody();
-            rad.body.setCircle(36);
-            rad.setAlpha(0.6);
+            if (Math.random() > 0.11) continue;
+            if (x > 820 && x < 1180 && Math.random() > 0.04) continue;
+            if (Phaser.Math.Distance.Between(x, y, 200, 200) < 100) continue;
+
+            let blocked = false;
+            this.obstacles.children.each(obs => {
+                if (Phaser.Math.Distance.Between(x, y, obs.x, obs.y) < 45) blocked = true;
+            });
+            if (blocked) continue;
+
+            const tuft = this.add.sprite(x, y, Phaser.Utils.Array.GetRandom(keys));
+            tuft.setOrigin(0.5, 1);
+            tuft.setDepth(y - 0.5);
+            tuft.setAlpha(Phaser.Math.FloatBetween(0.7, 1));
+            tuft.setFlipX(Math.random() > 0.5);
+            tuft.swayPhase = Math.random() * Math.PI * 2;
+            tuft.swaySpeed = Phaser.Math.FloatBetween(0.0015, 0.0028);
+            this.grass.add(tuft);
+            placed++;
         }
     }
 
-    rollLoot(count) {
-        const items = [];
-        for (let i = 0; i < count; i++) {
-            const totalWeight = LOOT_TABLE.reduce((s, l) => s + l.weight, 0);
-            let roll = Phaser.Math.Between(0, totalWeight);
-            for (const item of LOOT_TABLE) {
-                roll -= item.weight;
-                if (roll <= 0) { items.push({ ...item }); break; }
-            }
-        }
-        return items;
-    }
-
-    spawnEnemy(x, y, type) {
-        const enemy = this.enemies.create(x, y, type);
+    spawnEnemy(x, y) {
+        const enemy = this.enemies.create(x, y, 'torso_enemy').setDepth(2);
         enemy.setCollideWorldBounds(true);
-        enemy.enemyType = type;
-        enemy.hp = type === 'bandit' ? 4 : type === 'zombie' ? 3 : 2;
-        enemy.speed = type === 'mutant_dog' ? 160 : type === 'bandit' ? 80 : 60;
-        enemy.damage = type === 'bandit' ? 15 : type === 'zombie' ? 12 : 10;
-        enemy.attackRange = type === 'bandit' ? 350 : 250;
-        enemy.lastShot = 0;
-        enemy.setSize(30, 30);
-        return enemy;
+        enemy.body.setSize(20, 20);
+        enemy.hp = 4;
+        enemy.lastFired = 0;
+        enemy.nextStrafeChange = 0;
+        enemy.strafeDir = 1;
+        enemy.dead = false;
+        enemy.deathAnimating = false;
+        enemy.corpse = null;
+        enemy.lootHint = null;
+        enemy.legBack = this.add.sprite(0, 0, 'leg').setOrigin(0.5, 0).setDepth(1);
+        enemy.legFront = this.add.sprite(0, 0, 'leg').setOrigin(0.5, 0).setDepth(3);
+        enemy.head = this.add.sprite(0, 0, 'head_enemy').setOrigin(0.5, 0.8).setDepth(4);
+        enemy.gun = this.add.sprite(0, 0, 'gun_player').setOrigin(0.3, 0.5).setDepth(5);
     }
 
-    createUI() {
-        const uiDepth = 60;
-        this.uiBg = this.add.rectangle(0, 0, GAME_W, 80, 0x000000, 0.7).setOrigin(0, 0).setScrollFactor(0).setDepth(uiDepth);
-
-        this.hpText = this.add.text(15, 10, '', { fontSize: '16px', fill: '#ff4444', fontFamily: 'Courier New' }).setScrollFactor(0).setDepth(uiDepth + 1);
-        this.ammoText = this.add.text(15, 32, '', { fontSize: '16px', fill: '#ffaa00', fontFamily: 'Courier New' }).setScrollFactor(0).setDepth(uiDepth + 1);
-        this.survText = this.add.text(15, 54, '', { fontSize: '14px', fill: '#888888', fontFamily: 'Courier New' }).setScrollFactor(0).setDepth(uiDepth + 1);
-
-        this.lootText = this.add.text(GAME_W - 15, 10, '', { fontSize: '14px', fill: '#44ff44', fontFamily: 'Courier New', align: 'right' }).setOrigin(1, 0).setScrollFactor(0).setDepth(uiDepth + 1);
-        this.extractText = this.add.text(GAME_W/2, GAME_H - 40, '', { fontSize: '18px', fill: '#44ff44', fontFamily: 'Courier New' }).setOrigin(0.5).setScrollFactor(0).setDepth(uiDepth + 1);
-
-        this.minimap = this.add.graphics().setScrollFactor(0).setDepth(uiDepth);
-        this.invPanel = this.add.container(0, 0).setScrollFactor(0).setDepth(uiDepth + 2).setVisible(false);
-
-        this.updateUI();
-    }
-
-    updateUI() {
-        this.hpText.setText(`❤ ${PlayerState.hp}/${PlayerState.maxHp}`);
-        this.ammoText.setText(`🔫 ${PlayerState.ammo}/${PlayerState.maxAmmo}  |  G: Szegecs(${PlayerState.bolts})  |  R: Újratöltés`);
-        this.survText.setText(`Éhség: ${Math.floor(PlayerState.hunger)}  |  Szomj: ${Math.floor(PlayerState.thirst)}  |  ☢ ${Math.floor(PlayerState.radiation)}`);
-
-        let lootStr = 'Loot:\n';
-        if (this.raidLoot.length === 0) lootStr += '(üres)';
-        else this.raidLoot.forEach(l => { lootStr += `[${l.icon}] ${l.name}\n`; });
-        this.lootText.setText(lootStr);
-    }
-
-    toggleInventory() {
-        this.showInventory = !this.showInventory;
-        this.invPanel.setVisible(this.showInventory);
-        if (this.showInventory) this.renderInventory();
-    }
-
-    renderInventory() {
-        this.invPanel.removeAll(true);
-        const bg = this.add.rectangle(GAME_W/2, GAME_H/2, 400, 300, 0x111111, 0.95).setStrokeStyle(2, 0x44ff44);
-        const title = this.add.text(0, -130, '── RAID LOOT ──', { fontSize: '20px', fill: '#44ff44', fontFamily: 'Courier New' }).setOrigin(0.5);
-        this.invPanel.add([bg, title]);
-
-        if (this.raidLoot.length === 0) {
-            this.invPanel.add(this.add.text(0, 0, '(Nincs loot)', { fontSize: '16px', fill: '#666', fontFamily: 'Courier New' }).setOrigin(0.5));
-        } else {
-            this.raidLoot.forEach((item, i) => {
-                const t = this.add.text(-150, -80 + i * 28, `[${item.icon}] ${item.name} (${item.value}₽)`, {
-                    fontSize: '16px', fill: '#ccc', fontFamily: 'Courier New'
-                });
-                this.invPanel.add(t);
-            });
-        }
-        this.invPanel.add(this.add.text(0, 120, 'TAB - bezárás', { fontSize: '14px', fill: '#555', fontFamily: 'Courier New' }).setOrigin(0.5));
-        this.invPanel.setPosition(GAME_W/2, GAME_H/2);
-    }
-
-    update(time, delta) {
-        if (this.dead) return;
-
-        // Movement
-        this.player.body.setVelocity(0);
-        const speed = 200;
-        if (this.cursors.left.isDown || this.wasd.left.isDown) this.player.body.setVelocityX(-speed);
-        else if (this.cursors.right.isDown || this.wasd.right.isDown) this.player.body.setVelocityX(speed);
-        if (this.cursors.up.isDown || this.wasd.up.isDown) this.player.body.setVelocityY(-speed);
-        else if (this.cursors.down.isDown || this.wasd.down.isDown) this.player.body.setVelocityY(speed);
-
-        // Aiming
-        const pointer = this.input.activePointer;
-        const worldPoint = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
-        const angle = Phaser.Math.Angle.Between(this.player.x, this.player.y, worldPoint.x, worldPoint.y);
-
-        this.playerWeapon.setRotation(angle);
-        if (Math.abs(angle) > Math.PI / 2) {
-            this.playerWeapon.setFlipY(true);
-            this.playerWeapon.x = -5;
-        } else {
-            this.playerWeapon.setFlipY(false);
-            this.playerWeapon.x = 5;
-        }
-
-        // 8-direction sprite
-        const deg = Phaser.Math.RadToDeg(angle);
-        if (deg >= -22.5 && deg < 22.5) { this.playerBody.setTexture('player_side'); this.playerBody.setFlipX(false); }
-        else if (deg >= 22.5 && deg < 67.5) { this.playerBody.setTexture('player_diag'); this.playerBody.setFlipX(false); }
-        else if (deg >= 67.5 && deg < 112.5) { this.playerBody.setTexture('player_diag'); this.playerBody.setFlipX(false); }
-        else if (deg >= 112.5 && deg < 157.5) { this.playerBody.setTexture('player_diag'); this.playerBody.setFlipX(true); }
-        else if (deg >= 157.5 || deg < -157.5) { this.playerBody.setTexture('player_side'); this.playerBody.setFlipX(true); }
-        else if (deg >= -157.5 && deg < -112.5) { this.playerBody.setTexture('player_back'); this.playerBody.setFlipX(true); }
-        else if (deg >= -112.5 && deg < -67.5) { this.playerBody.setTexture('player_back'); this.playerBody.setFlipX(false); }
-        else { this.playerBody.setTexture('player_back'); this.playerBody.setFlipX(false); }
-
-        // Laser sight
-        this.laserLine.clear();
-        this.laserLine.lineStyle(1, 0x00ff44, 0.4);
-        const gunLen = 38;
-        const bX = this.player.x + Math.cos(angle) * gunLen;
-        const bY = this.player.y + Math.sin(angle) * gunLen;
-        this.laserLine.lineBetween(bX, bY, worldPoint.x, worldPoint.y);
-
-        // Shooting
-        if (pointer.isDown && time > this.lastFired && !this.reloading && PlayerState.ammo > 0) {
-            const bullet = this.bullets.get(bX, bY);
-            if (bullet) {
-                bullet.setActive(true).setVisible(true).setRotation(angle);
-                const spread = (5 - PlayerState.weaponSkill) * 0.02;
-                const finalAngle = angle + Phaser.Math.FloatBetween(-spread, spread);
-                this.physics.velocityFromRotation(finalAngle, 900, bullet.body.velocity);
-            }
-            PlayerState.ammo--;
-            this.lastFired = time + 180;
-            this.updateUI();
-        }
-
-        // Enemy AI
-        this.enemies.children.each(enemy => {
-            if (!enemy.active) return;
-            const dist = Phaser.Math.Distance.Between(this.player.x, this.player.y, enemy.x, enemy.y);
-            if (dist < enemy.attackRange) {
-                const a = Phaser.Math.Angle.Between(enemy.x, enemy.y, this.player.x, this.player.y);
-                enemy.setRotation(a);
-                this.physics.velocityFromRotation(a, enemy.speed, enemy.body.velocity);
-
-                if (enemy.enemyType === 'bandit' && dist < 300 && time > enemy.lastShot) {
-                    enemy.lastShot = time + 1200;
-                }
-            } else {
-                enemy.body.setVelocity(0);
-            }
-        });
-
-        // Radiation check
-        this.radZones.children.each(rad => {
-            const d = Phaser.Math.Distance.Between(this.player.x, this.player.y, rad.x, rad.y);
-            if (d < 40) PlayerState.radiation = Math.min(100, PlayerState.radiation + 0.05);
-        });
-
-        // Extraction
-        const distExtract = Phaser.Math.Distance.Between(this.player.x, this.player.y, this.extractPoint.x, this.extractPoint.y);
-        if (distExtract < 50) {
-            if (!this.extracting) { this.extracting = true; this.extractTimer = 0; }
-            this.extractTimer += delta;
-            const remaining = Math.max(0, 5 - this.extractTimer / 1000);
-            this.extractText.setText(`KIVONÁS... ${remaining.toFixed(1)}s`);
-            if (this.extractTimer >= 5000) this.extractSuccess();
-        } else {
-            this.extracting = false;
-            this.extractTimer = 0;
-            this.extractText.setText('');
-        }
-
-        // Depth sorting
-        this.player.setDepth(this.player.y);
-        this.enemies.children.each(e => { if (e.active) e.setDepth(e.y); });
-
-        // FOV darkness
-        this.drawFOV(angle);
-
-        // Minimap
-        this.drawMinimap();
-
-        this.updateUI();
-
-        // Death checks
-        if (PlayerState.hp <= 0) this.playerDeath();
-        if (PlayerState.radiation >= 100) this.playerDeath();
-    }
-
-    drawFOV(angle) {
-        this.darkOverlay.clear();
-        const cx = this.player.x - this.cameras.main.scrollX;
-        const cy = this.player.y - this.cameras.main.scrollY;
-
-        this.darkOverlay.fillStyle(0x050505, 0.82);
-        this.darkOverlay.fillRect(0, 0, GAME_W, GAME_H);
-
-        // Vision cone
-        const coneLen = 420;
-        const coneAngle = Math.PI / 3;
-        this.darkOverlay.fillStyle(0x050505, 0);
-        this.darkOverlay.beginPath();
-        this.darkOverlay.moveTo(cx, cy);
-        this.darkOverlay.arc(cx, cy, coneLen, angle - coneAngle/2, angle + coneAngle/2, false);
-        this.darkOverlay.closePath();
-        this.darkOverlay.fillPath();
-
-        // Cut out vision area using blend (approximate with circle + cone brightness)
-        this.darkOverlay.fillStyle(0x050505, 0.55);
-        this.darkOverlay.fillCircle(cx, cy, 180);
-    }
-
-    drawMinimap() {
-        this.minimap.clear();
-        const mx = GAME_W - 130, my = GAME_H - 110, mw = 110, mh = 90;
-        this.minimap.fillStyle(0x000000, 0.6);
-        this.minimap.fillRect(mx, my, mw, mh);
-        this.minimap.lineStyle(1, 0x44ff44, 0.5);
-        this.minimap.strokeRect(mx, my, mw, mh);
-
-        const sx = mx + (this.player.x / MAP_W) * mw;
-        const sy = my + (this.player.y / MAP_H) * mh;
-        this.minimap.fillStyle(0x44ff44, 1);
-        this.minimap.fillCircle(sx, sy, 3);
-
-        const ex = mx + (this.extractPoint.x / MAP_W) * mw;
-        const ey = my + (this.extractPoint.y / MAP_H) * mh;
-        this.minimap.fillStyle(0xff4444, 1);
-        this.minimap.fillCircle(ex, ey, 4);
-    }
-
-    throwBolt() {
-        if (PlayerState.bolts <= 0) return;
-        PlayerState.bolts--;
-        const pointer = this.input.activePointer;
-        const wp = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
-        const angle = Phaser.Math.Angle.Between(this.player.x, this.player.y, wp.x, wp.y);
-        const bolt = this.bolts.get(this.player.x, this.player.y);
-        if (bolt) {
-            bolt.setActive(true).setVisible(true);
-            this.physics.velocityFromRotation(angle, 400, bolt.body.velocity);
-            this.time.delayedCall(1500, () => {
-                if (bolt.active) {
-                    this.anomalies.children.each(a => {
-                        if (a.getData('active') && Phaser.Math.Distance.Between(bolt.x, bolt.y, a.x, a.y) < 40) {
-                            a.setData('active', false);
-                            a.setTint(0x444444);
-                            this.tweens.add({ targets: a, alpha: 0, duration: 500 });
-                            const burst = this.add.circle(a.x, a.y, 5, 0xff0044, 0.8);
-                            this.tweens.add({ targets: burst, scaleX: 8, scaleY: 8, alpha: 0, duration: 600, onComplete: () => burst.destroy() });
-                        }
-                    });
-                    bolt.destroy();
-                }
-            });
-        }
-        this.updateUI();
-    }
-
-    reload() {
-        if (this.reloading || PlayerState.ammo >= PlayerState.maxAmmo) return;
-        this.reloading = true;
-        this.ammoText.setText('⟳ Újratöltés...');
-        this.time.delayedCall(1500, () => {
-            PlayerState.ammo = PlayerState.maxAmmo;
-            this.reloading = false;
-            this.updateUI();
-        });
-    }
-
-    tryLootManual() {
-        let closest = null, closestDist = 60;
-        this.lootContainers.children.each(c => {
-            if (c.looted) return;
-            const d = Phaser.Math.Distance.Between(this.player.x, this.player.y, c.x, c.y);
-            if (d < closestDist) { closest = c; closestDist = d; }
-        });
-        if (closest) this.lootItem(closest);
-    }
-
-    tryLoot(player, container) {
-        // Passive indicator only
-    }
-
-    lootItem(container) {
-        if (container.looted) return;
-        container.looted = true;
-        const items = container.getData('loot') || [];
-        items.forEach(item => this.raidLoot.push(item));
-        container.setAlpha(0.3);
-        const txt = this.add.text(container.x, container.y - 30, 'Loot!', {
-            fontSize: '14px', fill: '#44ff44', fontFamily: 'Courier New'
-        }).setOrigin(0.5);
-        this.tweens.add({ targets: txt, y: txt.y - 30, alpha: 0, duration: 1000, onComplete: () => txt.destroy() });
-        this.updateUI();
+    shoot() {
+        if (this.isGameOver) return;
+        const barrelX = this.gun.x + Math.cos(this.gun.rotation) * GUN_BARREL;
+        const barrelY = this.gun.y + Math.sin(this.gun.rotation) * GUN_BARREL;
+        const bullet = this.playerBullets.create(barrelX, barrelY, 'bullet_player').setDepth(barrelY + 12);
+        bullet.rotation = this.gun.rotation;
+        this.physics.velocityFromRotation(this.gun.rotation, 1000, bullet.body.velocity);
+        this.time.delayedCall(1500, () => { if (bullet.active) bullet.destroy(); });
     }
 
     hitEnemy(bullet, enemy) {
-        if (!bullet.active || !enemy.active) return;
         bullet.destroy();
+        if (enemy.dead || enemy.deathAnimating) return;
         enemy.hp--;
-        enemy.setTint(0xff0000);
-        this.time.delayedCall(80, () => { if (enemy.active) enemy.clearTint(); });
+        this.flashEnemy(enemy);
+        if (enemy.hp <= 0) this.playEnemyDeath(enemy);
+    }
 
-        if (enemy.hp <= 0) {
-            PlayerState.kills++;
-            PlayerState.xp += enemy.enemyType === 'bandit' ? 25 : 15;
-            if (PlayerState.xp >= PlayerState.level * 100) {
-                PlayerState.level++;
-                PlayerState.xp = 0;
-                PlayerState.maxHp += 5;
-                PlayerState.weaponSkill = Math.min(5, PlayerState.weaponSkill + 1);
-            }
-            // Drop loot on death
-            const corpse = this.lootContainers.create(enemy.x, enemy.y, 'corpse');
-            corpse.refreshBody();
-            corpse.lootType = 'corpse';
-            corpse.looted = false;
-            corpse.setData('loot', this.rollLoot(1));
-            enemy.destroy();
+    flashEnemy(enemy) {
+        if (enemy.dead || enemy.deathAnimating) return;
+        [enemy, enemy.head, enemy.gun, enemy.legFront, enemy.legBack].forEach(s => s.setTint(0xffffff));
+        this.time.delayedCall(100, () => {
+            if (!enemy.active || enemy.dead || enemy.deathAnimating) return;
+            [enemy, enemy.head, enemy.gun, enemy.legFront, enemy.legBack].forEach(s => s.clearTint());
+        });
+    }
+
+    playEnemyDeath(enemy) {
+        if (enemy.dead || enemy.deathAnimating) return;
+        const angle = Phaser.Math.Angle.Between(enemy.x, enemy.y, this.player.x, this.player.y);
+        this.beginModularDeath(enemy, angle);
+    }
+
+    finishModularDeath(entity, hintLabel) {
+        entity.corpse = { x: entity.x, y: entity.y, lootable: true, looted: false };
+        if (!entity.lootHint) {
+            entity.lootHint = this.add.text(entity.x, entity.y - 28, hintLabel, {
+                fontSize: '11px', fill: '#888888', fontFamily: 'Courier New', backgroundColor: '#00000088', padding: 2
+            }).setOrigin(0.5).setAlpha(0.7);
         }
     }
 
-    playerHit(player, enemy) {
-        const now = this.time.now;
-        if (now - this.lastPlayerHit < 600) return;
-        this.lastPlayerHit = now;
-        PlayerState.hp -= enemy.damage;
-        this.playerBody.setTint(0xff0000);
-        this.time.delayedCall(150, () => this.playerBody.clearTint());
-        this.cameras.main.shake(100, 0.005);
-        this.updateUI();
-    }
-
-    anomalyHit(player, anomaly) {
-        if (!anomaly.getData('active')) return;
-        PlayerState.hp -= 2;
-        PlayerState.radiation += 0.5;
-        this.playerBody.setTint(0xff00ff);
-        this.time.delayedCall(100, () => this.playerBody.clearTint());
-    }
-
-    nearExtraction(player, extract) {
-        this.nearExtract = true;
-        if (!this.extracting) this.extracting = true;
-    }
-
-    survivalTick() {
-        PlayerState.hunger = Math.max(0, PlayerState.hunger - 1);
-        PlayerState.thirst = Math.max(0, PlayerState.thirst - 1.5);
-        if (PlayerState.hunger <= 0) PlayerState.hp -= 2;
-        if (PlayerState.thirst <= 0) PlayerState.hp -= 3;
-        if (PlayerState.radiation > 50) PlayerState.hp -= 1;
-        this.updateUI();
-    }
-
-    extractSuccess() {
-        PlayerState.extractions++;
-        this.raidLoot.forEach(item => {
-            PlayerState.rubles += item.value;
-            const existing = PlayerState.stash.find(s => s.id === item.id);
-            if (existing) existing.qty++;
-            else PlayerState.stash.push({ id: item.id, name: item.name, icon: item.icon, qty: 1 });
+    setCorpseVisibility(entity, fromShowAll) {
+        this.getModularParts(entity).forEach(p => {
+            if (!p || !p.active) return;
+            p.setAlpha(1);
+            p.setVisible(true);
+            if (entity.dead) {
+                p.clearTint();
+                p.setTint(0xbbbbbb);
+            } else if (fromShowAll) {
+                p.clearTint();
+            }
         });
-        PlayerState.radiation = Math.max(0, PlayerState.radiation - 10);
-
-        this.dead = true;
-        this.add.rectangle(GAME_W/2, GAME_H/2, GAME_W, GAME_H, 0x000000, 0.7).setScrollFactor(0).setDepth(200);
-        this.add.text(GAME_W/2, GAME_H/2 - 40, 'KIVONÁS SIKERES!', {
-            fontSize: '36px', fill: '#44ff44', fontFamily: 'Courier New'
-        }).setOrigin(0.5).setScrollFactor(0).setDepth(201);
-
-        let lootSummary = `Loot: ${this.raidLoot.length} tárgy\n`;
-        this.raidLoot.forEach(l => lootSummary += `[${l.icon}] ${l.name} (+${l.value}₽)\n`);
-        this.add.text(GAME_W/2, GAME_H/2 + 20, lootSummary, {
-            fontSize: '16px', fill: '#aaaaaa', fontFamily: 'Courier New', align: 'center'
-        }).setOrigin(0.5).setScrollFactor(0).setDepth(201);
-
-        this.time.delayedCall(3000, () => this.scene.start('BunkerScene'));
     }
 
-    playerDeath() {
-        this.dead = true;
-        this.raidLoot = [];
-        PlayerState.ammo = Math.max(0, PlayerState.ammo - 10);
-        PlayerState.rubles = Math.max(0, PlayerState.rubles - 20);
+    hitPlayer(player, bullet) {
+        bullet.destroy();
+        if (this.isGameOver) return;
+        this.playerHp -= 15;
+        if (this.playerHp < 0) this.playerHp = 0;
+        this.hpText.setFill(this.playerHp > 50 ? '#0f0' : this.playerHp > 20 ? '#ff0' : '#f00');
+        this.hpText.setText('HP: ' + this.playerHp);
+        [this.player, this.head, this.gun, this.legFront, this.legBack].forEach(s => s.setTint(0xff0000));
+        if (this.hitTintTimer) this.hitTintTimer.remove(false);
+        this.hitTintTimer = this.time.delayedCall(150, () => {
+            this.hitTintTimer = null;
+            if (this.player.deathAnimating || this.player.dead) return;
+            [this.player, this.head, this.gun, this.legFront, this.legBack].forEach(s => s.clearTint());
+        });
+        if (this.playerHp <= 0) this.playPlayerDeath();
+    }
 
-        this.add.rectangle(GAME_W/2, GAME_H/2, GAME_W, GAME_H, 0x000000, 0.8).setScrollFactor(0).setDepth(200);
-        this.add.text(GAME_W/2, GAME_H/2 - 20, 'MEGHALTÁL A ZÓNÁBAN', {
-            fontSize: '36px', fill: '#ff4444', fontFamily: 'Courier New'
-        }).setOrigin(0.5).setScrollFactor(0).setDepth(201);
-        this.add.text(GAME_W/2, GAME_H/2 + 30, 'A loot elveszett...', {
-            fontSize: '18px', fill: '#888888', fontFamily: 'Courier New'
-        }).setOrigin(0.5).setScrollFactor(0).setDepth(201);
+    playPlayerDeath() {
+        if (this.player.dead || this.player.deathAnimating) return;
 
-        this.time.delayedCall(3000, () => this.scene.start('BunkerScene'));
+        this.isGameOver = true;
+        this.playerHp = 0;
+        this.hpText.setText('HP: 0');
+        this.hpText.setFill('#f00');
+
+        this.deathAngle = this.lastAimAngle;
+
+        if (this.hitTintTimer) {
+            this.hitTintTimer.remove(false);
+            this.hitTintTimer = null;
+        }
+
+        this.beginModularDeath(this.player, this.lastAimAngle);
+    }
+
+    getModularParts(entity) {
+        return [entity, entity.head, entity.gun, entity.legFront, entity.legBack];
+    }
+
+    buildDeathAnim(entity, angle) {
+        const fall = Math.cos(angle) >= 0 ? 1 : -1;
+        const px = entity.x;
+        const py = entity.y;
+        return {
+            t: 0,
+            dur: 550,
+            fall,
+            angle,
+            start: {
+                bodyRot: entity.rotation,
+                headX: entity.head.x - px,
+                headY: entity.head.y - py,
+                headRot: entity.head.rotation,
+                gunX: entity.gun.x - px,
+                gunY: entity.gun.y - py,
+                gunRot: entity.gun.rotation,
+                legFX: entity.legFront.x - px,
+                legFY: entity.legFront.y - py,
+                legFR: entity.legFront.rotation,
+                legBX: entity.legBack.x - px,
+                legBY: entity.legBack.y - py,
+                legBR: entity.legBack.rotation
+            },
+            end: {
+                bodyRot: (Math.PI / 2) * fall,
+                headX: fall * 5,
+                headY: 3,
+                headRot: (Math.PI / 2) * fall,
+                gunX: fall * 13,
+                gunY: 7,
+                gunRot: angle + Math.PI * 0.65,
+                legFX: fall * 9,
+                legFY: 13,
+                legFR: 0.65 * fall,
+                legBX: -fall * 7,
+                legBY: 11,
+                legBR: -0.55 * fall
+            }
+        };
+    }
+
+    beginModularDeath(entity, angle) {
+        entity.setVelocity(0);
+        if (entity.body) {
+            entity.body.setImmovable(true);
+            entity.body.enable = false;
+        }
+        entity.deathAnim = this.buildDeathAnim(entity, angle);
+        entity.deathAnimating = true;
+        this.getModularParts(entity).forEach(s => { s.setAlpha(1); s.setVisible(true); s.setTint(0xff4444); });
+    }
+
+    lerp(a, b, t) {
+        return a + (b - a) * t;
+    }
+
+    easeIn(t) {
+        return t * t;
+    }
+
+    updateModularDeathAnim(entity, delta) {
+        const anim = entity.deathAnim;
+        if (!anim) return false;
+
+        anim.t += delta;
+        const raw = Phaser.Math.Clamp(anim.t / anim.dur, 0, 1);
+        const p = this.easeIn(raw);
+        const s = anim.start;
+        const e = anim.end;
+        const px = entity.x;
+        const py = entity.y;
+
+        entity.setRotation(this.lerp(s.bodyRot, e.bodyRot, p)).setFlipX(false);
+        entity.head.setPosition(px + this.lerp(s.headX, e.headX, p), py + this.lerp(s.headY, e.headY, p));
+        entity.head.setRotation(this.lerp(s.headRot, e.headRot, p)).setFlipX(false);
+        entity.gun.setPosition(px + this.lerp(s.gunX, e.gunX, p), py + this.lerp(s.gunY, e.gunY, p));
+        entity.gun.setRotation(this.lerp(s.gunRot, e.gunRot, p)).setFlipY(false);
+        entity.legFront.setPosition(px + this.lerp(s.legFX, e.legFX, p), py + this.lerp(s.legFY, e.legFY, p));
+        entity.legFront.setRotation(this.lerp(s.legFR, e.legFR, p));
+        entity.legBack.setPosition(px + this.lerp(s.legBX, e.legBX, p), py + this.lerp(s.legBY, e.legBY, p));
+        entity.legBack.setRotation(this.lerp(s.legBR, e.legBR, p));
+
+        const parts = this.getModularParts(entity);
+        parts.forEach(sp => { sp.setAlpha(1); sp.setVisible(true); });
+        if (raw < 1) parts.forEach(sp => sp.setTint(0xff6666));
+
+        if (raw >= 1) {
+            entity.deathAnim = null;
+            entity.deathAnimating = false;
+            entity.dead = true;
+            entity.corpsePose = { ...e };
+            parts.forEach(sp => { sp.clearTint(); sp.setTint(0xbbbbbb); sp.setAlpha(1); sp.setVisible(true); });
+            return true;
+        }
+        return false;
+    }
+
+    applyModularCorpsePose(entity) {
+        if (!entity.corpsePose) return;
+        const px = entity.x;
+        const py = entity.y;
+        const o = entity.corpsePose;
+
+        entity.setRotation(o.bodyRot).setFlipX(false);
+        entity.head.setPosition(px + o.headX, py + o.headY).setRotation(o.headRot).setFlipX(false);
+        entity.gun.setPosition(px + o.gunX, py + o.gunY).setRotation(o.gunRot).setFlipY(false);
+        entity.legFront.setPosition(px + o.legFX, py + o.legFY).setRotation(o.legFR);
+        entity.legBack.setPosition(px + o.legBX, py + o.legBY).setRotation(o.legBR);
+        this.getModularParts(entity).forEach(sp => {
+            sp.setAlpha(1);
+            sp.setVisible(true);
+            sp.clearTint();
+            sp.setTint(0xbbbbbb);
+        });
+    }
+
+    syncModularCorpseDepth(entity) {
+        const d = entity.y + 12;
+        entity.setDepth(d);
+        entity.legBack.setDepth(d + 0.01);
+        entity.legFront.setDepth(d + 0.02);
+        entity.head.setDepth(d + 0.03);
+        entity.gun.setDepth(d + 0.04);
+        if (entity.lootHint) {
+            entity.lootHint.setPosition(entity.x, entity.y - 28).setDepth(d + 0.05);
+        }
+    }
+
+    updateCorpses(delta) {
+        this.enemies.getChildren().forEach(enemy => {
+            if (enemy.deathAnimating) {
+                if (this.updateModularDeathAnim(enemy, delta)) {
+                    this.finishModularDeath(enemy, '[ E – loot ]');
+                }
+                this.syncModularCorpseDepth(enemy);
+            } else if (enemy.dead) {
+                this.applyModularCorpsePose(enemy);
+                this.syncModularCorpseDepth(enemy);
+            }
+        });
+    }
+
+    gameOver() {
+        this.playPlayerDeath();
+    }
+
+    updateModularParts(px, py, worldX, worldY, moving, parts, time) {
+        parts.head.setPosition(px, py - 8);
+        parts.gun.setPosition(px, py + 6);
+        parts.legBack.setPosition(px - 4, py + 12);
+        parts.legFront.setPosition(px + 4, py + 12);
+
+        const flipped = worldX < px;
+        parts.body.setFlipX(flipped);
+        parts.head.setFlipX(flipped);
+        parts.gun.setFlipY(flipped);
+        parts.gun.rotation = Phaser.Math.Angle.Between(px, py, worldX, worldY);
+
+        if (moving) {
+            const anim = time * 0.015;
+            parts.legFront.rotation = Math.sin(anim) * 0.8;
+            parts.legBack.rotation = Math.sin(anim + Math.PI) * 0.8;
+        } else {
+            parts.legFront.rotation *= 0.8;
+            parts.legBack.rotation *= 0.8;
+        }
+
+        // Y-sort: láb pozíció – elöl (nagyobb Y) = felül, mögött tárgy takarja
+        const d = py + 12;
+        parts.body.setDepth(d);
+        parts.legBack.setDepth(d + 0.01);
+        parts.legFront.setDepth(d + 0.02);
+        parts.head.setDepth(d + 0.03);
+        parts.gun.setDepth(d + 0.04);
+    }
+
+    drawFOV(angle) {
+        if (this.player.dead || this.player.deathAnimating) {
+            this.darkOverlay.clear();
+            return;
+        }
+
+        const origin = getFlashlightOrigin(this.player, angle);
+        const cx = origin.x - this.cameras.main.scrollX;
+        const cy = origin.y - this.cameras.main.scrollY;
+
+        this.darkOverlay.clear();
+
+        // Sötétség csak a fénysugáron KÍVÜL – belül eredeti színek
+        this.darkOverlay.setBlendMode(Phaser.BlendModes.NORMAL);
+        this.darkOverlay.fillStyle(0x000000, FOW_DARKNESS);
+        this.darkOverlay.fillRect(0, 0, GAME_W, GAME_H);
+
+        this.darkOverlay.setBlendMode(Phaser.BlendModes.ERASE);
+
+        // Tér látás – 130°, 3%
+        this.darkOverlay.fillStyle(0xffffff, FOW_PERIPH_ERASE);
+        this.darkOverlay.beginPath();
+        this.darkOverlay.moveTo(cx, cy);
+        this.darkOverlay.arc(cx, cy, FOW_BEAM_LEN, angle - FOW_PERIPH_HALF, angle + FOW_PERIPH_HALF, false);
+        this.darkOverlay.closePath();
+        this.darkOverlay.fillPath();
+
+        // Zseblámpa – szűk sugár, 7%
+        this.darkOverlay.fillStyle(0xffffff, FOW_ERASE_BEAM);
+        this.darkOverlay.beginPath();
+        this.darkOverlay.moveTo(cx, cy);
+        this.darkOverlay.arc(cx, cy, FOW_BEAM_LEN, angle - FOW_BEAM_HALF, angle + FOW_BEAM_HALF, false);
+        this.darkOverlay.closePath();
+        this.darkOverlay.fillPath();
+        this.darkOverlay.setBlendMode(Phaser.BlendModes.NORMAL);
+    }
+
+    applyFogOfWar(angle) {
+        const showAll = this.player.dead || this.player.deathAnimating;
+        const origin = getFlashlightOrigin(this.player, angle);
+        const ox = origin.x;
+        const oy = origin.y;
+
+        if (showAll) {
+            this.enemies.children.each(enemy => {
+                this.setCorpseVisibility(enemy, true);
+            });
+            this.obstacles.children.each(obj => { if (obj && obj.active) { obj.setAlpha(1); obj.clearTint(); } });
+            if (this.grass) this.grass.children.each(obj => { if (obj && obj.active) { obj.setAlpha(1); obj.clearTint(); } });
+            if (this.playerParts) this.playerParts.forEach(sp => { sp.setAlpha(1); sp.setVisible(true); });
+            return;
+        }
+
+        const setEnemyVis = (obj, isCorpse) => {
+            if (!obj || !obj.active) return;
+            if (isCorpse) {
+                obj.setAlpha(1);
+                return;
+            }
+            if (isInVision(obj.x, obj.y, ox, oy, angle)) {
+                obj.setAlpha(1);
+            } else if (isInPeriphVision(obj.x, obj.y, ox, oy, angle)) {
+                obj.setAlpha(0.45);
+            } else {
+                obj.setAlpha(0);
+            }
+            obj.clearTint();
+        };
+
+        this.enemies.children.each(enemy => {
+            const isCorpse = enemy.dead || enemy.deathAnimating;
+            if (isCorpse) {
+                this.setCorpseVisibility(enemy, false);
+                return;
+            }
+            setEnemyVis(enemy, false);
+            if (enemy.active) {
+                setEnemyVis(enemy.head, false);
+                setEnemyVis(enemy.gun, false);
+                setEnemyVis(enemy.legFront, false);
+                setEnemyVis(enemy.legBack, false);
+            }
+        });
+
+        this.obstacles.children.each(obj => {
+            if (!obj || !obj.active) return;
+            obj.setAlpha(1);
+            obj.clearTint();
+        });
+        if (this.grass) {
+            this.grass.children.each(obj => {
+                if (!obj || !obj.active) return;
+                obj.setAlpha(1);
+                obj.clearTint();
+            });
+        }
+    }
+
+    updateEnemyAI(enemy, time, worldX, worldY) {
+        if (enemy.dead || enemy.deathAnimating) return;
+        const dist = Phaser.Math.Distance.Between(this.player.x, this.player.y, enemy.x, enemy.y);
+        let moving = false;
+
+        if (dist < 550) {
+            const baseAngle = Phaser.Math.Angle.Between(enemy.x, enemy.y, this.player.x, this.player.y);
+            enemy.gun.rotation = baseAngle;
+
+            if (dist > 350) {
+                this.physics.velocityFromRotation(baseAngle, 90, enemy.body.velocity);
+                moving = true;
+            } else if (dist < 200) {
+                this.physics.velocityFromRotation(baseAngle + Math.PI, 80, enemy.body.velocity);
+                moving = true;
+            } else {
+                if (time > enemy.nextStrafeChange) {
+                    enemy.strafeDir = Math.random() > 0.5 ? 1 : -1;
+                    enemy.nextStrafeChange = time + Phaser.Math.Between(1000, 2500);
+                }
+                this.physics.velocityFromRotation(baseAngle + (Math.PI / 2 * enemy.strafeDir), 60, enemy.body.velocity);
+                moving = true;
+            }
+
+            const flipped = this.player.x < enemy.x;
+            enemy.setFlipX(flipped);
+            enemy.head.setFlipX(flipped);
+            enemy.gun.setFlipY(flipped);
+
+            if (time > enemy.lastFired) {
+                enemy.lastFired = time + Phaser.Math.Between(1000, 2200);
+                const bx = enemy.gun.x + Math.cos(enemy.gun.rotation) * GUN_BARREL;
+                const by = enemy.gun.y + Math.sin(enemy.gun.rotation) * GUN_BARREL;
+                const bullet = this.enemyBullets.create(bx, by, 'bullet_enemy').setDepth(by + 12);
+                const scatter = Phaser.Math.FloatBetween(-0.2, 0.2);
+                bullet.rotation = baseAngle + scatter;
+                this.physics.velocityFromRotation(baseAngle + scatter, 600, bullet.body.velocity);
+                this.time.delayedCall(2000, () => { if (bullet.active) bullet.destroy(); });
+            }
+        } else {
+            enemy.setVelocity(0);
+        }
+
+        this.updateModularParts(enemy.x, enemy.y, this.player.x, this.player.y, moving, {
+            body: enemy, head: enemy.head, gun: enemy.gun, legFront: enemy.legFront, legBack: enemy.legBack
+        }, time);
+    }
+
+    update(time, delta) {
+        this.updateCorpses(delta);
+
+        if (this.player.dead) {
+            this.applyModularCorpsePose(this.player);
+            this.syncModularCorpseDepth(this.player);
+            this.drawFOV(this.deathAngle);
+            this.applyFogOfWar(this.deathAngle);
+            return;
+        }
+
+        if (this.player.deathAnimating) {
+            if (this.updateModularDeathAnim(this.player, delta)) {
+                this.finishModularDeath(this.player, '[ E – loot ]');
+                this.playerCorpse = this.player.corpse;
+            }
+            this.syncModularCorpseDepth(this.player);
+            this.drawFOV(this.deathAngle);
+            this.applyFogOfWar(this.deathAngle);
+            return;
+        }
+
+        if (this.isGameOver) return;
+
+        this.player.setVelocity(0);
+        if (this.keys.W.isDown) this.player.setVelocityY(-this.speed);
+        else if (this.keys.S.isDown) this.player.setVelocityY(this.speed);
+        if (this.keys.A.isDown) this.player.setVelocityX(-this.speed);
+        else if (this.keys.D.isDown) this.player.setVelocityX(this.speed);
+
+        if (this.player.body.velocity.length() > 0) {
+            this.player.body.velocity.normalize().scale(this.speed);
+        }
+
+        const worldX = this.input.activePointer.worldX;
+        const worldY = this.input.activePointer.worldY;
+        const moving = this.player.body.velocity.length() > 10;
+        const angle = Phaser.Math.Angle.Between(this.player.x, this.player.y, worldX, worldY);
+        this.lastAimAngle = angle;
+
+        this.updateModularParts(this.player.x, this.player.y, worldX, worldY, moving, {
+            body: this.player, head: this.head, gun: this.gun, legFront: this.legFront, legBack: this.legBack
+        }, time);
+
+        this.enemies.getChildren().forEach(enemy => {
+            if (enemy.active && !enemy.dead && !enemy.deathAnimating) {
+                this.updateEnemyAI(enemy, time, worldX, worldY);
+            }
+        });
+
+        if (this.grass) {
+            this.grass.children.each(tuft => {
+                tuft.rotation = Math.sin(time * tuft.swaySpeed + tuft.swayPhase) * 0.12;
+            });
+        }
+
+        this.drawFOV(angle);
+        this.applyFogOfWar(angle);
     }
 }
 
-// ============================================================
-// GAME CONFIG
-// ============================================================
-const config = {
-    type: Phaser.AUTO,
-    width: GAME_W,
-    height: GAME_H,
-    backgroundColor: '#0a0a0a',
-    physics: {
-        default: 'arcade',
-        arcade: { gravity: { y: 0 }, debug: false }
-    },
-    scene: [TitleScene, BunkerScene, RaidScene]
-};
-
-new Phaser.Game(config);
 </script>
 </body>
 </html>

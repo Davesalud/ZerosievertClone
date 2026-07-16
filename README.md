@@ -1,6 +1,6 @@
-# ZERO Sievert Clone
+# Final Hands
 
-Egy böngészőben futó, top-down extraction shooter játék, amely a [ZERO Sievert](https://store.steampowered.com/app/1782120/ZERO_Sievert/) játék ihlette.
+Böngészős top-down extraction shooter (Phaser 3). A ZERO Sievert hangulat ihlette.
 
 ![Phaser 3](https://img.shields.io/badge/Phaser-3.60-blue) ![HTML5](https://img.shields.io/badge/HTML5-Canvas-orange)
 

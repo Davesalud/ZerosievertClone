@@ -4,7 +4,7 @@
 $env:Path = "C:\Program Files\Git\bin;C:\Program Files\GitHub CLI;" + $env:Path
 Set-Location $PSScriptRoot
 
-Write-Host "=== ZERO Sievert Clone - GitHub feltöltés ===" -ForegroundColor Green
+Write-Host "=== Final Hands - GitHub feltöltés ===" -ForegroundColor Green
 
 # Ellenőrzés: gh bejelentkezés
 $authStatus = gh auth status 2>&1
