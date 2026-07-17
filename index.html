@@ -6,6 +6,7 @@
     <title>Final Hands</title>
     <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
     <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+    <script src="https://unpkg.com/@geckos.io/snapshot-interpolation@1.0.1/bundle/snapshot-interpolation.js"></script>
     <style>
         * { box-sizing: border-box; }
         body { margin: 0; padding: 0; display: flex; justify-content: center; align-items: center; height: 100vh; background: #000; font-family: 'Courier New', Courier, monospace; }
@@ -875,6 +876,7 @@ function placeBaseBuilding(scene, group, rect, tileKey) {
 
 const LOBBY_PEER_ID = 'finalhands-betoppano-lobby-v1';
 const MP_SEND_MS = 100;
+const MP_SI_FPS = 10; // ~100ms snapshot rate
 
 function createRemoteAvatar(scene, id, name) {
     const body = scene.add.sprite(0, 0, 'torso_player').setTint(0x88aacc);
@@ -886,7 +888,7 @@ function createRemoteAvatar(scene, id, name) {
         fontSize: '11px', fill: '#cde', fontFamily: 'Courier New',
         backgroundColor: '#000000aa', padding: 2
     }).setOrigin(0.5, 1);
-    return { id, name, body, legBack, legFront, head, gun, label };
+    return { id, name, body, legBack, legFront, head, gun, label, x: 0, y: 0 };
 }
 
 function destroyRemoteAvatar(av) {
@@ -920,6 +922,18 @@ function syncRemoteAvatar(av, state) {
     av.label.setPosition(px, py - 28).setDepth(d + 0.05);
 }
 
+function toSiEntity(p) {
+    return {
+        id: String(p.id),
+        x: Number(p.x) || 0,
+        y: Number(p.y) || 0,
+        gunRot: Number(p.gunRot) || 0,
+        legFR: Number(p.legFR) || 0,
+        legBR: Number(p.legBR) || 0,
+        flip: p.flip ? 1 : 0
+    };
+}
+
 class LobbyNet {
     constructor(scene) {
         this.scene = scene;
@@ -928,9 +942,26 @@ class LobbyNet {
         this.isHost = false;
         this.conns = new Map();
         this.remotes = new Map();
+        this.meta = new Map();
+        this.lastRemoteIds = new Set();
         this.playerId = null;
         this.lastSend = 0;
         this.status = 'Csatlakozás…';
+        this.si = null;
+        this.initSnapshotInterpolation();
+    }
+
+    initSnapshotInterpolation() {
+        const SnapNS = (typeof Snap !== 'undefined') ? Snap : null;
+        const SIClass = SnapNS && SnapNS.SnapshotInterpolation;
+        if (!SIClass) {
+            this.si = null;
+            return;
+        }
+        this.si = new SIClass(MP_SI_FPS);
+        if (this.si.interpolationBuffer && this.si.interpolationBuffer.set) {
+            this.si.interpolationBuffer.set(120);
+        }
     }
 
     start() {
@@ -971,7 +1002,6 @@ class LobbyNet {
             this.hostConn.on('open', () => {
                 this.status = 'Online';
                 this.scene.refreshMpStatus();
-                // Ne a hoston spawnoljon rá
                 this.scene.player.setPosition(BASE_SPAWN.x - 60, BASE_SPAWN.y + 40);
                 this.sendLocal(true);
             });
@@ -1001,6 +1031,7 @@ class LobbyNet {
         conn.on('data', (data) => this.onHostData(conn.peer, data));
         conn.on('close', () => {
             this.conns.delete(conn.peer);
+            this.meta.delete(conn.peer);
             this.removeRemote(conn.peer);
             this.status = `Online (host) · ${1 + this.conns.size} játékos`;
             this.scene.refreshMpStatus();
@@ -1013,7 +1044,6 @@ class LobbyNet {
         if (data.t === 'state') {
             const entry = this.conns.get(peerId);
             if (entry) entry.state = { ...data.p, id: peerId };
-            if (entry && entry.state) this.upsertRemote(peerId, entry.state);
             this.broadcastSnapshot();
             return;
         }
@@ -1032,16 +1062,12 @@ class LobbyNet {
     onClientData(data) {
         if (!data) return;
         if (data.t === 'snap') {
-            const seen = new Set();
-            (data.players || []).forEach(p => {
-                if (!p || p.id === this.playerId) return;
-                seen.add(p.id);
-                this.upsertRemote(p.id, p);
-            });
-            [...this.remotes.keys()].forEach(id => {
-                if (!seen.has(id)) this.removeRemote(id);
-            });
-            const next = `Online · ${1 + this.remotes.size} játékos`;
+            if (data.snapshot && data.snapshot.state) {
+                this.ingestSiSnapshot(data.snapshot, data.meta);
+            } else {
+                this.ingestPlayers(data.players || []);
+            }
+            const next = `Online · ${this.lastRemoteIds.size + 1} játékos`;
             if (this.status !== next) {
                 this.status = next;
                 this.scene.refreshMpStatus();
@@ -1077,8 +1103,8 @@ class LobbyNet {
             y: Math.round(s.player.y),
             gunRot: Math.round(s.gun.rotation * 100) / 100,
             flip: !!s.player.flipX,
-            legFR: s.legFront.rotation,
-            legBR: s.legBack.rotation
+            legFR: Math.round(s.legFront.rotation * 100) / 100,
+            legBR: Math.round(s.legBack.rotation * 100) / 100
         };
     }
 
@@ -1109,26 +1135,120 @@ class LobbyNet {
         this.conns.forEach((entry, peerId) => {
             if (entry.state) players.push({ ...entry.state, id: peerId });
         });
+
+        // Host: távoli játékosok SI bufferbe (saját nélkül)
+        this.ingestPlayers(players);
+
         if (this.conns.size > 0) {
-            const msg = { t: 'snap', players };
+            let msg;
+            if (this.si) {
+                const entities = players.map(toSiEntity);
+                const snapshot = this.si.snapshot.create(entities);
+                // meta a klienseknek (név / flip) – SI csak számokat interpolál
+                const meta = {};
+                players.forEach(p => {
+                    meta[String(p.id)] = { name: p.name, flip: !!p.flip };
+                });
+                msg = { t: 'snap', snapshot, meta };
+            } else {
+                msg = { t: 'snap', players };
+            }
             this.conns.forEach(entry => {
                 if (entry.conn.open) entry.conn.send(msg);
             });
         }
-        const seen = new Set();
-        this.conns.forEach((entry, peerId) => {
-            if (!entry.state) return;
-            seen.add(peerId);
-            this.upsertRemote(peerId, { ...entry.state, id: peerId });
-        });
-        [...this.remotes.keys()].forEach(id => {
-            if (!seen.has(id)) this.removeRemote(id);
-        });
+
         const next = `Online (host) · ${1 + this.conns.size} játékos`;
         if (this.status !== next) {
             this.status = next;
             this.scene.refreshMpStatus();
         }
+    }
+
+    ingestSiSnapshot(snapshot, metaMap) {
+        if (!snapshot || !snapshot.state) return;
+        if (metaMap) {
+            Object.keys(metaMap).forEach(id => {
+                if (id === String(this.playerId)) return;
+                this.meta.set(id, metaMap[id]);
+            });
+        }
+        const others = [];
+        const ids = new Set();
+        snapshot.state.forEach(p => {
+            if (!p || String(p.id) === String(this.playerId)) return;
+            ids.add(String(p.id));
+            if (!this.meta.has(String(p.id)) && p.name) {
+                this.meta.set(String(p.id), { name: p.name, flip: !!p.flip });
+            }
+            others.push(toSiEntity(p));
+            this.ensureRemote(String(p.id));
+        });
+        this.lastRemoteIds = ids;
+        [...this.remotes.keys()].forEach(id => {
+            if (!ids.has(id)) this.removeRemote(id);
+        });
+
+        if (!this.si) {
+            others.forEach(e => {
+                const meta = this.meta.get(e.id) || {};
+                this.upsertRemote(e.id, {
+                    ...e,
+                    flip: meta.flip !== undefined ? meta.flip : e.flip >= 0.5,
+                    name: meta.name || 'Player'
+                });
+            });
+            return;
+        }
+
+        if (others.length === 0) return;
+        const localSnap = this.si.snapshot.create(others);
+        this.si.snapshot.add(localSnap);
+    }
+
+    ingestPlayers(players) {
+        if (!players || !players.length) {
+            this.lastRemoteIds = new Set();
+            this.clearRemotes();
+            return;
+        }
+        const meta = {};
+        players.forEach(p => {
+            if (!p || !p.id) return;
+            meta[String(p.id)] = { name: p.name, flip: !!p.flip };
+        });
+        const fake = {
+            state: players.map(p => ({ ...toSiEntity(p), name: p.name }))
+        };
+        this.ingestSiSnapshot(fake, meta);
+    }
+
+    ensureRemote(id) {
+        if (this.remotes.has(id)) return;
+        const meta = this.meta.get(id) || {};
+        const av = createRemoteAvatar(this.scene, id, meta.name || 'Player');
+        this.remotes.set(id, av);
+    }
+
+    tickInterpolation() {
+        if (!this.si) return;
+        const snap = this.si.calcInterpolation('x y gunRot(rad) legFR legBR flip');
+        if (!snap || !snap.state) return;
+        snap.state.forEach(e => {
+            if (!e || String(e.id) === String(this.playerId)) return;
+            const id = String(e.id);
+            const meta = this.meta.get(id) || {};
+            this.upsertRemote(id, {
+                id,
+                x: e.x,
+                y: e.y,
+                gunRot: e.gunRot,
+                legFR: e.legFR,
+                legBR: e.legBR,
+                flip: meta.flip !== undefined ? meta.flip : (e.flip >= 0.5),
+                name: meta.name || 'Player'
+            });
+        });
     }
 
     upsertRemote(id, state) {
@@ -1147,10 +1267,12 @@ class LobbyNet {
             destroyRemoteAvatar(av);
             this.remotes.delete(id);
         }
+        this.meta.delete(id);
     }
 
     clearRemotes() {
         [...this.remotes.keys()].forEach(id => this.removeRemote(id));
+        this.lastRemoteIds = new Set();
     }
 
     cleanupPeerOnly() {
@@ -1170,6 +1292,7 @@ class LobbyNet {
     destroy() {
         this.clearRemotes();
         this.cleanupPeerOnly();
+        this.si = null;
     }
 }
 
@@ -1442,7 +1565,10 @@ class BaseScene extends Phaser.Scene {
 
         this.updateBaseParts(this.player.x, this.player.y, worldX, worldY, moving, time);
 
-        if (this.lobbyNet) this.lobbyNet.sendLocal(false);
+        if (this.lobbyNet) {
+            this.lobbyNet.sendLocal(false);
+            this.lobbyNet.tickInterpolation();
+        }
 
         this.inRaidZone = this.isInRaidZone(this.player.x, this.player.y);
 
