@@ -1044,7 +1044,7 @@ class LobbyNet {
         if (data.t === 'state') {
             const entry = this.conns.get(peerId);
             if (entry) entry.state = { ...data.p, id: peerId };
-            this.broadcastSnapshot();
+            // Ne broadcastoljunk minden csomagnál – a host fix ütemben küld (sendLocal)
             return;
         }
         if (data.t === 'relay' && data.msg) {
@@ -1112,6 +1112,13 @@ class LobbyNet {
         const now = performance.now();
         if (!force && now - this.lastSend < MP_SEND_MS) return;
         this.lastSend = now;
+
+        // Host: mindig fix ütemben snapshot (saját mozgástól függetlenül)
+        if (this.isHost) {
+            this.broadcastSnapshot();
+            return;
+        }
+
         const state = this.localState();
         if (!force && this._lastSent) {
             const dx = Math.abs(state.x - this._lastSent.x);
@@ -1120,10 +1127,6 @@ class LobbyNet {
             if (dx < 1 && dy < 1 && da < 0.04 && state.flip === this._lastSent.flip) return;
         }
         this._lastSent = state;
-        if (this.isHost) {
-            this.broadcastSnapshot();
-            return;
-        }
         if (this.hostConn && this.hostConn.open) {
             this.hostConn.send({ t: 'state', p: state });
         }
@@ -1136,19 +1139,42 @@ class LobbyNet {
             if (entry.state) players.push({ ...entry.state, id: peerId });
         });
 
-        // Host: távoli játékosok SI bufferbe (saját nélkül)
-        this.ingestPlayers(players);
+        const others = [];
+        const meta = {};
+        const ids = new Set();
+        players.forEach(p => {
+            if (!p || !p.id) return;
+            meta[String(p.id)] = { name: p.name, flip: !!p.flip };
+            if (String(p.id) === String(this.playerId)) return;
+            ids.add(String(p.id));
+            this.meta.set(String(p.id), meta[String(p.id)]);
+            this.ensureRemote(String(p.id));
+            others.push(toSiEntity(p));
+        });
+        this.lastRemoteIds = ids;
+        [...this.remotes.keys()].forEach(id => {
+            if (!ids.has(id)) this.removeRemote(id);
+        });
+
+        if (this.si && others.length > 0) {
+            const localSnap = this.si.snapshot.create(others);
+            this.si.snapshot.add(localSnap);
+        } else if (!this.si) {
+            others.forEach(e => {
+                const m = this.meta.get(e.id) || {};
+                this.upsertRemote(e.id, {
+                    ...e,
+                    flip: m.flip !== undefined ? m.flip : e.flip >= 0.5,
+                    name: m.name || 'Player'
+                });
+            });
+        }
 
         if (this.conns.size > 0) {
             let msg;
             if (this.si) {
-                const entities = players.map(toSiEntity);
-                const snapshot = this.si.snapshot.create(entities);
-                // meta a klienseknek (név / flip) – SI csak számokat interpolál
-                const meta = {};
-                players.forEach(p => {
-                    meta[String(p.id)] = { name: p.name, flip: !!p.flip };
-                });
+                // Egy create a hálózatra – a vaultba már csak az others ment
+                const snapshot = this.si.snapshot.create(players.map(toSiEntity));
                 msg = { t: 'snap', snapshot, meta };
             } else {
                 msg = { t: 'snap', players };
